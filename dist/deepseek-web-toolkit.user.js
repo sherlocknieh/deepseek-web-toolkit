@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1920
+// @version      2026.12.04.1925
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -555,6 +555,16 @@
         }
 
         .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-track-last-closed::before {
+            bottom: 50%;
+        }
+
+        /* 分支轨道自带「收起时整行连线」的高优先级选择器，会盖掉上面的首尾裁剪；
+           这里按同等的 5 个类补回来，竖轨仍停在首尾圆点中心（见 message-nav.md「节点轨」） */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch.is-track-first::before {
+            top: 50%;
+        }
+
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch.is-track-last::before {
             bottom: 50%;
         }
 

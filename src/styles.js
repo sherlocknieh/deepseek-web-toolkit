@@ -472,6 +472,16 @@ export function addCSSClass() {
             bottom: 50%;
         }
 
+        /* 分支轨道自带「收起时整行连线」的高优先级选择器，会盖掉上面的首尾裁剪；
+           这里按同等的 5 个类补回来，竖轨仍停在首尾圆点中心（见 message-nav.md「节点轨」） */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch.is-track-first::before {
+            top: 50%;
+        }
+
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch.is-track-last::before {
+            bottom: 50%;
+        }
+
         .dscf-msgnav-trackdot {
             position: absolute;
             left: 50%;
