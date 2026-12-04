@@ -763,6 +763,7 @@ function setActive(key) {
             const id = row.dataset.messageId;
             if (id) row.classList.toggle('is-off', !highlight.has(id));
         });
+        syncPathLines(highlight, activeBranchId());
     }
 
     // 当前读到的是回答：把它所在的提问自动展开，面板和横线都能看到这一条
@@ -1210,15 +1211,42 @@ function buildBranchRows(model) {
     model.laneCount = Math.max(1, laneCount);
 }
 
-// 当前选中节点到根的路径：高亮只覆盖这一条路径，不把整条当前分支的后续节点都算进去
-function selectedPathSet(model) {
+// 选中节点的消息 id；没有选中时返回 null
+function activeBranchId() {
     const key = state.activeKey;
-    const id = key && key.startsWith('k:data-virtual-list-item-key:')
+    return key && key.startsWith('k:data-virtual-list-item-key:')
         ? key.slice('k:data-virtual-list-item-key:'.length)
         : null;
+}
+
+// 当前选中节点到根的路径：高亮只覆盖这一条路径，不把整条当前分支的后续节点都算进去
+function selectedPathSet(model) {
+    const id = activeBranchId();
     const node = id && model.nodes.get(id);
     if (!node) return model.pathSet;
     return new Set(ancestorPath(model.nodes, id).map(item => item.id));
+}
+
+// 选中节点变化时同步路径连线：进入路径的线亮起，离开的恢复普通颜色。
+// 圆点和正文也在 setActive 里按同一份路径更新 is-off，不整列重画
+function syncPathLines(highlight, activeId) {
+    if (!state.list || !highlight) return;
+
+    state.list.querySelectorAll('[data-path-in]').forEach(line => {
+        line.classList.toggle('is-path', highlight.has(line.dataset.pathIn));
+    });
+    state.list.querySelectorAll('[data-path-down]').forEach(line => {
+        // 选中节点是路径终点，它下面的线不属于路径
+        line.classList.toggle('is-path',
+            highlight.has(line.dataset.pathDown) && line.dataset.pathDown !== activeId);
+    });
+    state.list.querySelectorAll('[data-path-edge]').forEach(line => {
+        const [from, to] = line.dataset.pathEdge.split('>');
+        line.classList.toggle('is-path', highlight.has(from) && highlight.has(to));
+    });
+    state.list.querySelectorAll('[data-path-root]').forEach(line => {
+        line.classList.toggle('is-path', highlight.has(line.dataset.pathRoot));
+    });
 }
 
 // 节点是否可见：提问始终可见，回答要所属提问展开后才出现
@@ -1244,7 +1272,7 @@ function collectLineChildren(node, renderedDepths) {
 // 一行里的分叉线：每个节点只从上边界竖直落到自己的圆点；需要分叉时在行底
 // 横向拉到各可见孩子的车道，再让下一行从顶部竖直接上。
 // 横向线都在父行底部，不会穿过同一行其他兄弟的圆点
-function branchLinesMarkup(nodes, model, height, renderedDepths) {
+function branchLinesMarkup(nodes, model, height, renderedDepths, highlight, activeId) {
     const width = model.laneCount * BRANCH_LANE;
     // 圆点在行里的垂直中心（样式里 top:50%），线段端点必须落在同一个位置，
     // 否则没有孩子的末节点会被竖线穿过后在圆点下方露出一小截
@@ -1255,17 +1283,29 @@ function branchLinesMarkup(nodes, model, height, renderedDepths) {
     for (const node of nodes) {
         const cx = x(node.lane);
         const children = collectLineChildren(node, renderedDepths);
+        const onPath = !!highlight?.has(node.id);
+        const lineClass = onPath ? 'dscf-branch-line is-path' : 'dscf-branch-line';
 
         // 从上一行底部接进来的竖线；没有孩子时线就停在圆点，不再往下伸
-        parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
+        parts.push(`<line class="${lineClass}" data-path-in="${node.id}"`
+            + ` x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
         if (!children.length) continue;
 
-        // 圆点下方先走到行底，再在行底分到各孩子的车道
-        parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
+        // 圆点下方先走到行底，再在行底分到各孩子的车道；选中节点是路径终点，
+        // 它下面的线不跟着高亮
+        const downClass = onPath && node.id !== activeId
+            ? 'dscf-branch-line is-path'
+            : 'dscf-branch-line';
+        parts.push(`<line class="${downClass}" data-path-down="${node.id}"`
+            + ` x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
         for (const child of children) {
             const tx = x(child.lane);
             if (tx !== cx) {
-                parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
+                const edgeClass = onPath && highlight.has(child.id)
+                    ? 'dscf-branch-line is-path'
+                    : 'dscf-branch-line';
+                parts.push(`<line class="${edgeClass}" data-path-edge="${node.id}>${child.id}"`
+                    + ` x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
             }
         }
     }
@@ -1276,20 +1316,29 @@ function branchLinesMarkup(nodes, model, height, renderedDepths) {
 
 // 顶部虚拟根节点：一颗圆点收拢所有首条提问，向下分叉到各根车道；
 // 根节点默认动作是回到会话顶部
-function branchRootLinesMarkup(model) {
+function branchRootLinesMarkup(model, highlight) {
     const width = model.laneCount * BRANCH_LANE;
     const height = BRANCH_ROW_H;
     const dotY = height / 2;
     const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
     const start = x(0);
+    const roots = model.rootsOrdered || [];
+    const firstRoot = roots.find(root => root.lane === 0);
+    const verticalClass = firstRoot && highlight?.has(firstRoot.id)
+        ? 'dscf-branch-line is-path'
+        : 'dscf-branch-line';
     const parts = [
-        `<line class="dscf-branch-line" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`
+        `<line class="${verticalClass}" data-path-root="${firstRoot ? firstRoot.id : ''}"`
+            + ` x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`
     ];
 
-    for (const root of model.rootsOrdered || []) {
+    for (const root of roots) {
         if (root.lane === 0) continue;
         const end = x(root.lane);
-        parts.push(`<path class="dscf-branch-line" d="M${start} ${dotY}`
+        const curveClass = highlight?.has(root.id)
+            ? 'dscf-branch-line is-path'
+            : 'dscf-branch-line';
+        parts.push(`<path class="${curveClass}" data-path-root="${root.id}" d="M${start} ${dotY}`
             + ` C${start} ${height * 0.8} ${end} ${height * 0.6} ${end} ${height}"/>`);
     }
 
@@ -1302,6 +1351,8 @@ function branchRootLinesMarkup(model) {
 function renderBranchRows() {
     ensureDom();
     const model = state.branch;
+    const highlightSet = selectedPathSet(model);
+    const activeId = activeBranchId();
     const railWidth = model.laneCount * BRANCH_LANE;
     const panelWidth = Math.max(300, railWidth + BRANCH_TEXT);
 
@@ -1321,7 +1372,7 @@ function renderBranchRows() {
     const rootRail = document.createElement('div');
     rootRail.className = 'dscf-msgnav-branchrail';
     rootRail.style.width = `${railWidth}px`;
-    rootRail.innerHTML = branchRootLinesMarkup(model);
+    rootRail.innerHTML = branchRootLinesMarkup(model, highlightSet);
 
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-branchdot is-user is-rootdot';
@@ -1359,7 +1410,6 @@ function renderBranchRows() {
     model.rows.forEach((nodes, depth) => {
         if (nodes.some(isBranchNodeVisible)) renderedDepths.add(depth);
     });
-    const highlightSet = selectedPathSet(model);
 
     const rowEls = [];
     model.rows.forEach((nodes, depth) => {
@@ -1379,7 +1429,7 @@ function renderBranchRows() {
         const rail = document.createElement('div');
         rail.className = 'dscf-msgnav-branchrail';
         rail.style.width = `${railWidth}px`;
-        rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths);
+        rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths, highlightSet, activeId);
         const parts = [rail];
 
         // 这一行只要渲染出来，就给同深度的所有回答都显示圆点：

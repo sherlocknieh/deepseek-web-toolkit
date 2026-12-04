@@ -587,6 +587,13 @@ export function addCSSClass() {
             stroke-width: 1.4;
         }
 
+        /* 选中节点到根的路径：整段连线一起变品牌色 */
+        .dscf-branch-line.is-path {
+            stroke: var(--dscf-nav-active);
+            stroke-opacity: 0.9;
+            stroke-width: 1.8;
+        }
+
         /* 车道圆点：兄弟版本在同一行里各自占一个窄车道，只有圆点并排，文字留给右侧单列 */
         .dscf-branchdot {
             position: absolute;

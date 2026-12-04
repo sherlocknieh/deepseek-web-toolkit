@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1426
+// @version      2026.12.04.1428
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -671,6 +671,13 @@
             stroke: var(--dscf-nav-title);
             stroke-opacity: 0.6;
             stroke-width: 1.4;
+        }
+
+        /* 选中节点到根的路径：整段连线一起变品牌色 */
+        .dscf-branch-line.is-path {
+            stroke: var(--dscf-nav-active);
+            stroke-opacity: 0.9;
+            stroke-width: 1.8;
         }
 
         /* 车道圆点：兄弟版本在同一行里各自占一个窄车道，只有圆点并排，文字留给右侧单列 */
@@ -2746,6 +2753,7 @@
 				const id = row.dataset.messageId;
 				if (id) row.classList.toggle("is-off", !highlight.has(id));
 			});
+			syncPathLines(highlight, activeBranchId());
 		}
 		const owner = entryOfReply(key);
 		if (owner) setEntryExpanded(owner.key, true);
@@ -3016,11 +3024,30 @@
 		model.rows = rows;
 		model.laneCount = Math.max(1, laneCount);
 	}
-	function selectedPathSet(model) {
+	function activeBranchId() {
 		const key = state.activeKey;
-		const id = key && key.startsWith("k:data-virtual-list-item-key:") ? key.slice(29) : null;
+		return key && key.startsWith("k:data-virtual-list-item-key:") ? key.slice(29) : null;
+	}
+	function selectedPathSet(model) {
+		const id = activeBranchId();
 		if (!(id && model.nodes.get(id))) return model.pathSet;
 		return new Set(ancestorPath(model.nodes, id).map((item) => item.id));
+	}
+	function syncPathLines(highlight, activeId) {
+		if (!state.list || !highlight) return;
+		state.list.querySelectorAll("[data-path-in]").forEach((line) => {
+			line.classList.toggle("is-path", highlight.has(line.dataset.pathIn));
+		});
+		state.list.querySelectorAll("[data-path-down]").forEach((line) => {
+			line.classList.toggle("is-path", highlight.has(line.dataset.pathDown) && line.dataset.pathDown !== activeId);
+		});
+		state.list.querySelectorAll("[data-path-edge]").forEach((line) => {
+			const [from, to] = line.dataset.pathEdge.split(">");
+			line.classList.toggle("is-path", highlight.has(from) && highlight.has(to));
+		});
+		state.list.querySelectorAll("[data-path-root]").forEach((line) => {
+			line.classList.toggle("is-path", highlight.has(line.dataset.pathRoot));
+		});
 	}
 	function isBranchNodeVisible(node) {
 		return node.role === "USER" || node.parentId != null && state.branchExpanded.has(node.parentId);
@@ -3034,7 +3061,7 @@
 		walk(node);
 		return children;
 	}
-	function branchLinesMarkup(nodes, model, height, renderedDepths) {
+	function branchLinesMarkup(nodes, model, height, renderedDepths, highlight, activeId) {
 		const width = model.laneCount * BRANCH_LANE;
 		const dotY = height / 2;
 		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
@@ -3042,33 +3069,44 @@
 		for (const node of nodes) {
 			const cx = x(node.lane);
 			const children = collectLineChildren(node, renderedDepths);
-			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
+			const onPath = !!highlight?.has(node.id);
+			const lineClass = onPath ? "dscf-branch-line is-path" : "dscf-branch-line";
+			parts.push(`<line class="${lineClass}" data-path-in="${node.id}" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
 			if (!children.length) continue;
-			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
+			const downClass = onPath && node.id !== activeId ? "dscf-branch-line is-path" : "dscf-branch-line";
+			parts.push(`<line class="${downClass}" data-path-down="${node.id}" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
 			for (const child of children) {
 				const tx = x(child.lane);
-				if (tx !== cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
+				if (tx !== cx) {
+					const edgeClass = onPath && highlight.has(child.id) ? "dscf-branch-line is-path" : "dscf-branch-line";
+					parts.push(`<line class="${edgeClass}" data-path-edge="${node.id}>${child.id}" x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
+				}
 			}
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}
-	function branchRootLinesMarkup(model) {
+	function branchRootLinesMarkup(model, highlight) {
 		const width = model.laneCount * BRANCH_LANE;
 		const height = BRANCH_ROW_H;
 		const dotY = height / 2;
 		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
 		const start = x(0);
-		const parts = [`<line class="dscf-branch-line" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`];
-		for (const root of model.rootsOrdered || []) {
+		const roots = model.rootsOrdered || [];
+		const firstRoot = roots.find((root) => root.lane === 0);
+		const parts = [`<line class="${firstRoot && highlight?.has(firstRoot.id) ? "dscf-branch-line is-path" : "dscf-branch-line"}" data-path-root="${firstRoot ? firstRoot.id : ""}" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`];
+		for (const root of roots) {
 			if (root.lane === 0) continue;
 			const end = x(root.lane);
-			parts.push(`<path class="dscf-branch-line" d="M${start} ${dotY} C${start} ${height * .8} ${end} ${height * .6} ${end} ${height}"/>`);
+			const curveClass = highlight?.has(root.id) ? "dscf-branch-line is-path" : "dscf-branch-line";
+			parts.push(`<path class="${curveClass}" data-path-root="${root.id}" d="M${start} ${dotY} C${start} ${height * .8} ${end} ${height * .6} ${end} ${height}"/>`);
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}
 	function renderBranchRows() {
 		ensureDom();
 		const model = state.branch;
+		const highlightSet = selectedPathSet(model);
+		const activeId = activeBranchId();
 		const railWidth = model.laneCount * BRANCH_LANE;
 		const panelWidth = Math.max(300, railWidth + BRANCH_TEXT);
 		state.card.style.flex = `0 0 ${panelWidth}px`;
@@ -3082,7 +3120,7 @@
 		const rootRail = document.createElement("div");
 		rootRail.className = "dscf-msgnav-branchrail";
 		rootRail.style.width = `${railWidth}px`;
-		rootRail.innerHTML = branchRootLinesMarkup(model);
+		rootRail.innerHTML = branchRootLinesMarkup(model, highlightSet);
 		const rootDot = document.createElement("span");
 		rootDot.className = "dscf-branchdot is-user is-rootdot";
 		rootDot.style.left = `${BRANCH_LANE / 2}px`;
@@ -3113,7 +3151,6 @@
 		model.rows.forEach((nodes, depth) => {
 			if (nodes.some(isBranchNodeVisible)) renderedDepths.add(depth);
 		});
-		const highlightSet = selectedPathSet(model);
 		const rowEls = [];
 		model.rows.forEach((nodes, depth) => {
 			const visibleNodes = nodes.filter(isBranchNodeVisible);
@@ -3127,7 +3164,7 @@
 			const rail = document.createElement("div");
 			rail.className = "dscf-msgnav-branchrail";
 			rail.style.width = `${railWidth}px`;
-			rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths);
+			rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths, highlightSet, activeId);
 			const parts = [rail];
 			nodes.forEach((node) => {
 				const key = messageKey(node.id);
