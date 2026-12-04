@@ -756,6 +756,15 @@ function setActive(key) {
     if (state.activeKey === key) return;
     state.activeKey = key;
 
+    // 高亮改成「选中节点到根」的路径：选中项之后、同一条分支上的节点恢复普通样式
+    if (state.branch?.hasBranches) {
+        const highlight = selectedPathSet(state.branch);
+        state.rows.forEach(row => {
+            const id = row.dataset.messageId;
+            if (id) row.classList.toggle('is-off', !highlight.has(id));
+        });
+    }
+
     // 当前读到的是回答：把它所在的提问自动展开，面板和横线都能看到这一条
     const owner = entryOfReply(key);
     if (owner) setEntryExpanded(owner.key, true);
@@ -1201,6 +1210,17 @@ function buildBranchRows(model) {
     model.laneCount = Math.max(1, laneCount);
 }
 
+// 当前选中节点到根的路径：高亮只覆盖这一条路径，不把整条当前分支的后续节点都算进去
+function selectedPathSet(model) {
+    const key = state.activeKey;
+    const id = key && key.startsWith('k:data-virtual-list-item-key:')
+        ? key.slice('k:data-virtual-list-item-key:'.length)
+        : null;
+    const node = id && model.nodes.get(id);
+    if (!node) return model.pathSet;
+    return new Set(ancestorPath(model.nodes, id).map(item => item.id));
+}
+
 // 节点是否可见：提问始终可见，回答要所属提问展开后才出现
 function isBranchNodeVisible(node) {
     return node.role === 'USER'
@@ -1339,6 +1359,7 @@ function renderBranchRows() {
     model.rows.forEach((nodes, depth) => {
         if (nodes.some(isBranchNodeVisible)) renderedDepths.add(depth);
     });
+    const highlightSet = selectedPathSet(model);
 
     const rowEls = [];
     model.rows.forEach((nodes, depth) => {
@@ -1365,7 +1386,7 @@ function renderBranchRows() {
         // 一条回答展开时，其它分支同位置的回答也一起露面；正文仍只给展开的那条
         nodes.forEach(node => {
             const key = messageKey(node.id);
-            const off = !model.pathSet.has(node.id);
+            const off = !highlightSet.has(node.id);
             const dot = document.createElement('span');
             dot.className = 'dscf-branchdot'
                 + (node.role === 'USER' ? ' is-user' : '')
@@ -1396,7 +1417,7 @@ function renderBranchRows() {
         const textBox = document.createElement('div');
         textBox.className = 'dscf-msgnav-branchtext';
         const cell = document.createElement('div');
-        fillBranchCell(cell, primary, model);
+        fillBranchCell(cell, primary, model, highlightSet);
         textBox.appendChild(cell);
         rows.push(cell);
         rowsByKey.set(messageKey(primary.id), cell);
@@ -1454,9 +1475,9 @@ function setBranchExpanded(questionId, expanded) {
 }
 
 // 右侧单列正文格子：提问可展开/折叠回答；回答默认折叠，点它跳转或切换分支
-function fillBranchCell(cell, node, model) {
+function fillBranchCell(cell, node, model, highlightSet) {
     const key = messageKey(node.id);
-    const off = !model.pathSet.has(node.id);
+    const off = !highlightSet.has(node.id);
     const isAnswer = node.role === 'ASSISTANT';
 
     cell.className = 'dscf-msgnav-item dscf-msgnav-branchcell'
