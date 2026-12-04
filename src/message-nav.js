@@ -1442,6 +1442,7 @@ function renderBranchRows() {
     });
 
     const rowEls = [];
+    let lastTrackRow = null;
     model.rows.forEach((nodes, depth) => {
         const visibleNodes = nodes.filter(isBranchNodeVisible);
         if (!visibleNodes.length) return;
@@ -1496,6 +1497,7 @@ function renderBranchRows() {
         const primary = visibleNodes.find(node => model.pathSet.has(node.id)) || visibleNodes[0];
         // 收起态只留当前路径节点：路径结束后的其它分支行在窄条里隐藏
         row.classList.toggle('is-offpath', !model.pathSet.has(primary.id));
+        if (model.pathSet.has(primary.id)) lastTrackRow = row;
         const textBox = document.createElement('div');
         textBox.className = 'dscf-msgnav-branchtext';
         const cell = document.createElement('div');
@@ -1527,6 +1529,10 @@ function renderBranchRows() {
     state.list.replaceChildren(rootRow, ...rowEls);
     state.list.scrollTop = scrollTop;
     state.list.scrollLeft = scrollLeft;
+
+    // 收起态竖轨只覆盖当前路径的第一颗到最后一颗圆点，两端不穿出半行
+    rootRow.classList.add('is-track-first');
+    (lastTrackRow || rootRow).classList.add('is-track-last');
 
     state.rows = rows;
     state.rowsByKey = rowsByKey;
@@ -1959,6 +1965,14 @@ function renderItems() {
     state.rowsByKey = nextByKey;
     state.groups = nextGroups;
     state.groupsByKey = nextGroupsByKey;
+
+    // 收起态竖轨从第一条提问连到最后一条提问；回答子条目收起时本来就不占位
+    state.rows.forEach(row => row.classList.remove('is-track-first', 'is-track-last'));
+    const trackRows = state.entries
+        .map(entry => state.rowsByKey.get(entry.key))
+        .filter(Boolean);
+    trackRows[0]?.classList.add('is-track-first');
+    trackRows[trackRows.length - 1]?.classList.add('is-track-last');
 }
 
 function fillItemRow(row, entry) {

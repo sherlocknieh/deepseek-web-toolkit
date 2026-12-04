@@ -753,7 +753,7 @@ export function addCSSClass() {
            一条竖轨 + 节点圆点；有分叉的站点只保留当前路径所在的节点行。
            竖轨画在行上而不是容器上，滚动和条目增删时都能跟着行对齐；
            展开后仍用原来的行尾横线/分支图圆点 */
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item::before,
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
         .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
             content: "";
             position: absolute;
@@ -787,8 +787,24 @@ export function addCSSClass() {
             display: none;
         }
 
+        /* 收起态不要选中行的整块底色：文字已隐藏，只剩节点轨 */
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchcell.is-active {
+            background-color: transparent;
+        }
+
+        /* 竖轨从第一颗圆点到最后一颗圆点为止，不再在轨道两端各穿出半行 */
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-first::before,
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-first::before {
+            top: 50%;
+        }
+
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-last::before,
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-last::before {
+            bottom: 50%;
+        }
+
         /* 导航吸附到左边时，节点轨和命中圆点跟着贴左边缘，与条目镜像保持一致 */
-        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item::before,
+        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
         .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
             right: auto;
             left: 7px;
