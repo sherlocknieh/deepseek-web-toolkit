@@ -18,6 +18,7 @@
 | 安装、热更新、CSP nonce / blob 载入器、Firefox、验证 | [guides/install-and-debug.md](guides/install-and-debug.md) |
 | 浏览器调试 | [guides/install-and-debug.md#浏览器调试](guides/install-and-debug.md#浏览器调试) |
 | 版本号与发布 | [guides/release.md](guides/release.md) |
+| VS Code「任务」报错 | [开发环境已知问题](#开发环境已知问题) |
 
 各功能的实现细节写在 `features/`，安装调试与发布流程写在 `guides/`；本文件只放索引、结构与硬约束。
 
@@ -78,6 +79,10 @@
 非 DeepSeek 站点注入通用样式并启动消息导航后就结束：图标字体在 cdnjs、copy-tex 在 jsdelivr，会被 ChatGPT / Gemini 的 CSP 拦下，Gemini 还会因 Trusted Types 在设置 `script.src` 时抛错，所以这两项必须留在 DeepSeek 分支。
 
 `runtime.js` 在模块加载时回收上一轮实例；HMR 可能只重跑 `main.js`，入口再用 `runtime.initialized` 判断并 `runtime.dispose()`，清理函数登记在 `runtime.disposers`。
+
+## 开发环境已知问题
+
+- **VS Code「任务」输出报 `Cannot read properties of undefined (reading '0')`**：nub 生成的 `node_modules/.modules.yaml` 只含 `virtualStoreDir`；VS Code 内置 npm 扩展在 `npm.packageManager: auto`（默认）时读取它并执行 `packageManager[0]`，字段缺失即抛错，写入「任务」通道并拖慢任务启动。上游 issue：[microsoft/vscode#328668](https://github.com/microsoft/vscode/issues/328668)。不影响 `nub run build` 等命令；等上游修复，如要临时规避可在 `.vscode/settings.json` 写 `"npm.packageManager": "npm"`。
 
 ## DeepSeek DOM 契约
 
