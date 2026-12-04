@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1353
+// @version      2026.12.04.1356
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2960,11 +2960,6 @@
 		buildBranchRows(model);
 		return model;
 	}
-	function orderChildren(node, pathSet) {
-		const current = node.children.find((child) => pathSet.has(child.id));
-		if (!current) return node.children;
-		return [current, ...node.children.filter((child) => child !== current)];
-	}
 	var BRANCH_ROW_H = 34;
 	var BRANCH_TOP = 9;
 	var BRANCH_LANE = 14;
@@ -2972,11 +2967,11 @@
 	function buildBranchRows(model) {
 		const path = selectedPath(model);
 		const pathSet = new Set(path.map((node) => node.id));
-		const roots = orderChildren({ children: model.roots }, pathSet);
+		const roots = model.roots.slice();
 		let order = 0;
 		const visit = (node) => {
 			node.order = order++;
-			node.orderedChildren = orderChildren(node, pathSet);
+			node.orderedChildren = node.children;
 			node.orderedChildren.forEach(visit);
 		};
 		roots.forEach(visit);

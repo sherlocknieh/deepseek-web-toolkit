@@ -1133,13 +1133,7 @@ function buildBranchModel(chatId, data, previous) {
     return model;
 }
 
-// 当前路径上的孩子排前面：主流放第 0 列，兄弟分支依次开新列。
-// 路径外的孩子按时间排，和原生版本切换的左右顺序一致
-function orderChildren(node, pathSet) {
-    const current = node.children.find(child => pathSet.has(child.id));
-    if (!current) return node.children;
-    return [current, ...node.children.filter(child => child !== current)];
-}
+
 
 // [分支图] 平行网格：横轴是分支车道，纵轴是消息深度。
 // 同一分叉点的兄弟版本落在同一行、各占一列，不再一前一后错开；
@@ -1157,12 +1151,14 @@ const BRANCH_TEXT = 240;
 function buildBranchRows(model) {
     const path = selectedPath(model);
     const pathSet = new Set(path.map(node => node.id));
-    const roots = orderChildren({ children: model.roots }, pathSet);
+    // 车道只按树的自然顺序（时间/id）分配，不把当前分支提到第一列：
+    // 切进某条分支时，它留在原来的车道上高亮，位置不跳动
+    const roots = model.roots.slice();
 
     let order = 0;
     const visit = node => {
         node.order = order++;
-        node.orderedChildren = orderChildren(node, pathSet);
+        node.orderedChildren = node.children;
         node.orderedChildren.forEach(visit);
     };
     roots.forEach(visit);
