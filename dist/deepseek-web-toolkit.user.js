@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1735
+// @version      2026.12.04.1737
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2477,6 +2477,7 @@
 		branchTriedChatId: null,
 		branchTriedMax: 0
 	};
+	var ROOT_KEY = "__branch_root__";
 	function readText(el) {
 		const clone = (ADAPTER && ADAPTER.content ? ADAPTER.content(el) : el).cloneNode(true);
 		clone.querySelectorAll("button, svg, [aria-hidden=\"true\"], nav, form, .sr-only, .cdk-visually-hidden, .ds-think-content").forEach((node) => node.remove());
@@ -2728,6 +2729,13 @@
 		const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
 		scroller.scrollTop = where === "top" ? 0 : max;
 		setActive(activeKey);
+	}
+	function jumpToRoot() {
+		const scroller = state.scroller;
+		if (!scroller) return;
+		lockActiveOnJump();
+		scroller.scrollTop = 0;
+		setActive(ROOT_KEY);
 	}
 	function roundedImageBox(block) {
 		const img = block.querySelector("img");
@@ -3100,6 +3108,7 @@
 		return key && key.startsWith("k:data-virtual-list-item-key:") ? key.slice(29) : null;
 	}
 	function selectedPathSet(model) {
+		if (state.activeKey === ROOT_KEY) return new Set();
 		const id = activeBranchId();
 		if (!(id && model.nodes.get(id))) return model.pathSet;
 		return new Set(ancestorPath(model.nodes, id).map((item) => item.id));
@@ -3197,6 +3206,7 @@
 		const rowsByKey = new Map();
 		const rootRow = document.createElement("div");
 		rootRow.className = "dscf-msgnav-branchrow is-rootrow";
+		rootRow.dataset.key = ROOT_KEY;
 		rootRow.style.width = `${panelWidth}px`;
 		rootRow.style.height = `${BRANCH_ROW_H}px`;
 		const rootRail = document.createElement("div");
@@ -3205,30 +3215,37 @@
 		rootRail.innerHTML = branchRootLinesMarkup(model, highlightSet);
 		const rootDot = document.createElement("span");
 		rootDot.className = "dscf-branchdot is-user is-rootdot";
+		rootDot.dataset.key = ROOT_KEY;
 		rootDot.style.left = `${BRANCH_LANE / 2}px`;
 		rootDot.title = "回到会话顶部";
-		rootDot.onclick = () => jumpToEdge("top");
+		rootDot.onclick = jumpToRoot;
 		rootRail.appendChild(rootDot);
 		const rootTextBox = document.createElement("div");
 		rootTextBox.className = "dscf-msgnav-branchtext";
 		const rootCell = document.createElement("div");
 		rootCell.className = "dscf-msgnav-item dscf-msgnav-branchcell is-root";
+		rootCell.dataset.key = ROOT_KEY;
 		const rootText = document.createElement("span");
 		rootText.className = "dscf-msgnav-text";
 		rootText.textContent = "会话开始";
 		rootCell.append(rootText);
 		rootCell.title = "回到会话顶部";
-		rootCell.onclick = () => jumpToEdge("top");
+		rootCell.onclick = jumpToRoot;
 		rootTextBox.appendChild(rootCell);
 		const rootHit = document.createElement("span");
 		rootHit.className = "dscf-msgnav-branchhit";
 		rootHit.innerHTML = "<span class=\"dscf-msgnav-line\"></span>";
 		rootHit.onclick = (event) => {
 			event.stopPropagation();
-			jumpToEdge("top");
+			jumpToRoot();
 		};
 		rootRow.append(rootRail, rootTextBox, rootHit);
 		rows.push(rootDot, rootCell);
+		rowsByKey.set(ROOT_KEY, rootCell);
+		const rootActive = state.activeKey === ROOT_KEY;
+		rootRow.classList.toggle("is-active-row", rootActive);
+		rootDot.classList.toggle("is-active", rootActive);
+		rootCell.classList.toggle("is-active", rootActive);
 		const renderedDepths = new Set();
 		model.rows.forEach((nodes, depth) => {
 			if (nodes.some(isBranchNodeVisible)) renderedDepths.add(depth);

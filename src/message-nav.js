@@ -254,6 +254,9 @@ const state = {
     branchTriedMax: 0
 };
 
+// 分支图顶部虚拟根节点的选中 key：和消息 id 区分开，点击根节点时只高亮根，不落到第一条提问
+const ROOT_KEY = '__branch_root__';
+
 // 取消息正文：先按站点收敛到气泡元素，再去掉按钮和工具栏文案后压成单行
 function readText(el) {
     const source = ADAPTER && ADAPTER.content ? ADAPTER.content(el) : el;
@@ -615,6 +618,16 @@ function jumpToEdge(where) {
     const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
     scroller.scrollTop = where === 'top' ? 0 : max;
     setActive(activeKey);
+}
+
+// 点分支图顶部的根节点：回到会话顶部，但高亮只留在根节点；
+// 不能复用 jumpToEdge('top')，那样会把第一条提问同时点亮
+function jumpToRoot() {
+    const scroller = state.scroller;
+    if (!scroller) return;
+    lockActiveOnJump();
+    scroller.scrollTop = 0;
+    setActive(ROOT_KEY);
 }
 
 // 无正文时把光晕落到包住图片、自己带圆角的那层容器上，否则方框会盖住图片的圆角
@@ -1224,6 +1237,8 @@ function activeBranchId() {
 
 // 当前选中节点到根的路径：高亮只覆盖这一条路径，不把整条当前分支的后续节点都算进去
 function selectedPathSet(model) {
+    // 根节点是树外的虚拟起点：选中它时只亮根，所有消息节点都恢复普通样式
+    if (state.activeKey === ROOT_KEY) return new Set();
     const id = activeBranchId();
     const node = id && model.nodes.get(id);
     if (!node) return model.pathSet;
@@ -1393,9 +1408,10 @@ function renderBranchRows() {
     const rows = [];
     const rowsByKey = new Map();
 
-    // 顶部虚拟根节点：一颗圆点收拢所有首条提问；点它默认回到会话顶部
+    // 顶部虚拟根节点：一颗圆点收拢所有首条提问；点它回到会话顶部并只高亮根节点
     const rootRow = document.createElement('div');
     rootRow.className = 'dscf-msgnav-branchrow is-rootrow';
+    rootRow.dataset.key = ROOT_KEY;
     rootRow.style.width = `${panelWidth}px`;
     rootRow.style.height = `${BRANCH_ROW_H}px`;
 
@@ -1406,21 +1422,23 @@ function renderBranchRows() {
 
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-branchdot is-user is-rootdot';
+    rootDot.dataset.key = ROOT_KEY;
     rootDot.style.left = `${BRANCH_LANE / 2}px`;
     rootDot.title = '回到会话顶部';
-    rootDot.onclick = () => jumpToEdge('top');
+    rootDot.onclick = jumpToRoot;
     rootRail.appendChild(rootDot);
 
     const rootTextBox = document.createElement('div');
     rootTextBox.className = 'dscf-msgnav-branchtext';
     const rootCell = document.createElement('div');
     rootCell.className = 'dscf-msgnav-item dscf-msgnav-branchcell is-root';
+    rootCell.dataset.key = ROOT_KEY;
     const rootText = document.createElement('span');
     rootText.className = 'dscf-msgnav-text';
     rootText.textContent = '会话开始';
     rootCell.append(rootText);
     rootCell.title = '回到会话顶部';
-    rootCell.onclick = () => jumpToEdge('top');
+    rootCell.onclick = jumpToRoot;
     rootTextBox.appendChild(rootCell);
 
     const rootHit = document.createElement('span');
@@ -1428,11 +1446,18 @@ function renderBranchRows() {
     rootHit.innerHTML = '<span class="dscf-msgnav-line"></span>';
     rootHit.onclick = event => {
         event.stopPropagation();
-        jumpToEdge('top');
+        jumpToRoot();
     };
 
     rootRow.append(rootRail, rootTextBox, rootHit);
     rows.push(rootDot, rootCell);
+    rowsByKey.set(ROOT_KEY, rootCell);
+
+    // 重画时保留根节点的选中态；常态下只高亮根，不把第一条提问一起点亮
+    const rootActive = state.activeKey === ROOT_KEY;
+    rootRow.classList.toggle('is-active-row', rootActive);
+    rootDot.classList.toggle('is-active', rootActive);
+    rootCell.classList.toggle('is-active', rootActive);
 
     // 整行回答都折叠时这一行不渲染；但同一深度只要有一条回答展开，这行就要保留，
     // 其它折叠回答在本行里画穿行线（不画圆点），否则它们的上下分支会断连
