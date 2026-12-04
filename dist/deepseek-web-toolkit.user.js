@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1431
+// @version      2026.12.04.1434
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -3053,6 +3053,10 @@
 		state.list.querySelectorAll("[data-path-root]").forEach((line) => {
 			line.classList.toggle("is-path", highlight.has(line.dataset.pathRoot));
 		});
+		const anyRootOnPath = (state.branch?.rootsOrdered || []).some((root) => highlight.has(root.id));
+		state.list.querySelectorAll("[data-path-root-shared]").forEach((line) => {
+			line.classList.toggle("is-path", anyRootOnPath);
+		});
 	}
 	function isBranchNodeVisible(node) {
 		return node.role === "USER" || node.parentId != null && state.branchExpanded.has(node.parentId);
@@ -3097,8 +3101,7 @@
 		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
 		const start = x(0);
 		const roots = model.rootsOrdered || [];
-		const firstRoot = roots.find((root) => root.lane === 0);
-		const parts = [`<line class="${firstRoot && highlight?.has(firstRoot.id) ? "dscf-branch-line is-path" : "dscf-branch-line"}" data-path-root="${firstRoot ? firstRoot.id : ""}" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`];
+		const parts = [`<line class="${roots.some((root) => highlight?.has(root.id)) ? "dscf-branch-line is-path" : "dscf-branch-line"}" data-path-root-shared="1" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`];
 		for (const root of roots) {
 			if (root.lane === 0) continue;
 			const end = x(root.lane);

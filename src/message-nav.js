@@ -1247,6 +1247,11 @@ function syncPathLines(highlight, activeId) {
     state.list.querySelectorAll('[data-path-root]').forEach(line => {
         line.classList.toggle('is-path', highlight.has(line.dataset.pathRoot));
     });
+    const roots = state.branch?.rootsOrdered || [];
+    const anyRootOnPath = roots.some(root => highlight.has(root.id));
+    state.list.querySelectorAll('[data-path-root-shared]').forEach(line => {
+        line.classList.toggle('is-path', anyRootOnPath);
+    });
 }
 
 // 节点是否可见：提问始终可见，回答要所属提问展开后才出现
@@ -1323,12 +1328,14 @@ function branchRootLinesMarkup(model, highlight) {
     const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
     const start = x(0);
     const roots = model.rootsOrdered || [];
-    const firstRoot = roots.find(root => root.lane === 0);
-    const verticalClass = firstRoot && highlight?.has(firstRoot.id)
+    // 根节点下方这一小截是所有根共用的主干：只要路径经过任意一个根，就该一起高亮，
+    // 不能只绑在 lane0 的那个根上，否则选右侧根时这一截还是灰的
+    const anyRootOnPath = roots.some(root => highlight?.has(root.id));
+    const verticalClass = anyRootOnPath
         ? 'dscf-branch-line is-path'
         : 'dscf-branch-line';
     const parts = [
-        `<line class="${verticalClass}" data-path-root="${firstRoot ? firstRoot.id : ''}"`
+        `<line class="${verticalClass}" data-path-root-shared="1"`
             + ` x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`
     ];
 
