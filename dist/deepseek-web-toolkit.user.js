@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1912
+// @version      2026.12.04.1920
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2302,6 +2302,7 @@
 	var FLASH_MS = 600;
 	var NAV_EDGE = 16;
 	var MIN_ENTRIES = 1;
+	var BRANCH_WAIT_MS = 1500;
 	var KEY_ATTRS = [
 		"data-virtual-list-item-key",
 		"data-message-id",
@@ -2455,6 +2456,8 @@
 		branchChatId: null,
 		branchLoading: null,
 		branchTimer: null,
+		branchWaitChatId: null,
+		branchWaitTimer: null,
 		branchRefetchId: 0,
 		branchRetry: 0,
 		branchSwitching: false,
@@ -3478,6 +3481,9 @@
 	function resetBranch() {
 		clearTimeout(state.branchTimer);
 		state.branchTimer = null;
+		clearTimeout(state.branchWaitTimer);
+		state.branchWaitTimer = null;
+		state.branchWaitChatId = null;
 		state.branch = null;
 		state.branchChatId = null;
 		state.branchLoading = null;
@@ -3490,6 +3496,23 @@
 			state.card.style.flex = "";
 			state.card.style.maxWidth = "";
 		}
+	}
+	function beginBranchWait(chatId) {
+		if (!ADAPTER || !ADAPTER.branchHistory || !chatId) return;
+		if (state.branchWaitChatId === chatId) return;
+		state.branchWaitChatId = chatId;
+		clearTimeout(state.branchWaitTimer);
+		state.branchWaitTimer = setTimeout(() => {
+			state.branchWaitTimer = null;
+			endBranchWait(chatId);
+		}, BRANCH_WAIT_MS);
+	}
+	function endBranchWait(chatId) {
+		if (state.branchWaitChatId !== chatId) return;
+		state.branchWaitChatId = null;
+		clearTimeout(state.branchWaitTimer);
+		state.branchWaitTimer = null;
+		syncVisibility();
 	}
 	async function loadBranch(chatId) {
 		if (state.branchLoading === chatId) return;
@@ -3504,6 +3527,7 @@
 			keepNavInView();
 		} catch (e) {} finally {
 			if (state.branchLoading === chatId) state.branchLoading = null;
+			endBranchWait(chatId);
 			let maxDomId = 0;
 			for (const el of getMessageBlocks()) {
 				const id = Number(el.getAttribute("data-virtual-list-item-key"));
@@ -3532,6 +3556,7 @@
 		if (state.branchChatId !== chatId) {
 			resetBranch();
 			state.branchChatId = chatId;
+			beginBranchWait(chatId);
 			scheduleBranchLoad(chatId, 300);
 			return;
 		}
@@ -3543,6 +3568,7 @@
 		if (!state.branch) {
 			if (state.branchLoading === chatId) return;
 			if (state.branchTriedChatId === chatId && maxDomId <= state.branchTriedMax) return;
+			if (state.branchTriedChatId !== chatId) beginBranchWait(chatId);
 			scheduleBranchLoad(chatId, 800);
 			return;
 		}
@@ -3926,7 +3952,8 @@
 	function syncVisibility() {
 		if (!state.root) return;
 		if (state.entries.length >= MIN_ENTRIES) state.shown = true;
-		const visible = !state.dismissed && state.shown;
+		const waiting = !!state.branchWaitChatId && !state.branch;
+		const visible = !state.dismissed && state.shown && !waiting;
 		if (!visible) {
 			state.root.classList.remove("is-open", "is-tree");
 			state.treeOpen = false;

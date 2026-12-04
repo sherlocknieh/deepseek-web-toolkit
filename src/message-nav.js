@@ -22,6 +22,8 @@ const FLASH_MS = 600;
 const NAV_FLY_MS = 260;
 const NAV_EDGE = 16;
 const MIN_ENTRIES = 1;
+// 首屏等分支树的上限：超时就先放 DOM 兜底导航，树回来再换成完整分支图
+const BRANCH_WAIT_MS = 1500;
 // 站点给消息块的稳定标识：有它就能跨虚拟列表的挂载/卸载认回同一条
 const KEY_ATTRS = ['data-virtual-list-item-key', 'data-message-id', 'data-chatgpt-search-unit-key'];
 
@@ -252,6 +254,10 @@ const state = {
     branchChatId: null,
     branchLoading: null,
     branchTimer: null,
+    // 首屏等树：本会话第一次请求期间先压住 DOM 兜底轨道，避免「先几颗提问点、
+    // 再整体换成完整分支图」的两段式；超时或失败后放行（见「刷新与兜底」）
+    branchWaitChatId: null,
+    branchWaitTimer: null,
     branchRefetchId: 0,
     // 新消息还没被 history_messages 收录时最多补拉几次，避免流式期间无限请求
     branchRetry: 0,
@@ -1786,6 +1792,9 @@ async function switchToBranch(target) {
 function resetBranch() {
     clearTimeout(state.branchTimer);
     state.branchTimer = null;
+    clearTimeout(state.branchWaitTimer);
+    state.branchWaitTimer = null;
+    state.branchWaitChatId = null;
     state.branch = null;
     state.branchChatId = null;
     state.branchLoading = null;
@@ -1798,6 +1807,28 @@ function resetBranch() {
         state.card.style.flex = '';
         state.card.style.maxWidth = '';
     }
+}
+
+// 首屏等树：只在本会话第一次拉树时压住 DOM 兜底，拿到树 / 失败 / 超时才放行。
+// 已有树时的补拉不遮挡，避免发完新消息后导航消失一会儿
+function beginBranchWait(chatId) {
+    if (!ADAPTER || !ADAPTER.branchHistory || !chatId) return;
+    if (state.branchWaitChatId === chatId) return;
+    state.branchWaitChatId = chatId;
+    clearTimeout(state.branchWaitTimer);
+    state.branchWaitTimer = setTimeout(() => {
+        state.branchWaitTimer = null;
+        endBranchWait(chatId);
+    }, BRANCH_WAIT_MS);
+}
+
+// 按会话放行：切会话后旧会话的请求晚归，不能把新会话的等待一起结束
+function endBranchWait(chatId) {
+    if (state.branchWaitChatId !== chatId) return;
+    state.branchWaitChatId = null;
+    clearTimeout(state.branchWaitTimer);
+    state.branchWaitTimer = null;
+    syncVisibility();
 }
 
 // 拉树：失败静默退回纯 DOM 导航；同会话重新拉时把旧选择交给 buildBranchModel 合并
@@ -1818,6 +1849,8 @@ async function loadBranch(chatId) {
         // 分支图是增强信息，接口失败时继续用 DOM 当前分支的列表
     } finally {
         if (state.branchLoading === chatId) state.branchLoading = null;
+        // 树拿到、会话为空或接口失败都放行，DOM 兜底继续可用
+        endBranchWait(chatId);
         // 记下试过的进度：空会话或接口失败时不再每轮刷新都重拉
         let maxDomId = 0;
         for (const el of getMessageBlocks()) {
@@ -1852,6 +1885,7 @@ function ensureBranchData() {
     if (state.branchChatId !== chatId) {
         resetBranch();
         state.branchChatId = chatId;
+        beginBranchWait(chatId);
         scheduleBranchLoad(chatId, 300);
         return;
     }
@@ -1866,6 +1900,8 @@ function ensureBranchData() {
         if (state.branchLoading === chatId) return;
         // 空会话或上次失败：没有更新的消息就不再重拉
         if (state.branchTriedChatId === chatId && maxDomId <= state.branchTriedMax) return;
+        // 只有本会话第一次尝试才压住兜底；失败后的自动重试直接沿用 DOM 导航
+        if (state.branchTriedChatId !== chatId) beginBranchWait(chatId);
         scheduleBranchLoad(chatId, 800);
         return;
     }
@@ -2360,7 +2396,9 @@ function setRowText(node, text, empty) {
 function syncVisibility() {
     if (!state.root) return;
     if (state.entries.length >= MIN_ENTRIES) state.shown = true;
-    const visible = !state.dismissed && state.shown;
+    // 首屏等树期间不显示 DOM 兜底：否则会先画几颗提问点，再整体换成完整分支图
+    const waiting = !!state.branchWaitChatId && !state.branch;
+    const visible = !state.dismissed && state.shown && !waiting;
     // 收起时一并放掉悬停锁定，下次展开重新按指针位置决定
     if (!visible) {
         state.root.classList.remove('is-open', 'is-tree');

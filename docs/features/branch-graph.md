@@ -39,6 +39,7 @@
 - 收起成节点轨时只留贴边竖轨与当前路径节点圆点；悬停圆点看单条预览，点击圆点/预览跳转并展开预览列。完整车道树由顶栏分支按钮按需展开，展开后夹在轨道与预览列之间，三列共用同一个滚动容器。
 
 ## 刷新与兜底
+- 首屏等树：每个会话第一次拉树期间先不显示 DOM 兜底导航（`beginBranchWait` / `endBranchWait`，上限 1.5s），拿到树后一次性画出完整轨道，避免「先出现几颗提问点、再整体换成完整分支图」的两段式；超时、接口失败或空会话再放行兜底。已有树时的补拉不遮挡导航。
 - 切会话时整份树重置；同一会话内，DOM 出现比树里更大的消息 id（新消息 / 重新生成）时隔一会儿补拉，最多重试 5 次。
 - 接口失败或空会话（没有消息树）时静默退回纯 DOM 导航，并记录已试过的进度，避免每轮刷新重复请求。
 - 没有记录的选择就停在当前节点，不猜兄弟分支。
@@ -46,4 +47,4 @@
 ## 维护要点
 - 选择器只依赖 `data-virtual-list-item-key`、`history_messages` 的字段和原生切换器的 `n / m` 文本结构，不依赖混淆 class。
 - 车道分块、路径高亮、连线对齐三条硬约束见 [关键不变量](../README-dev.md#关键不变量)。
-- 关键函数：`buildBranchModel` / `buildBranchRows` / `branchLinesMarkup` / `renderBranchRows` / `renderBranchRail` / `renderBranchTree` / `renderTree` / `fillBranchCell` / `switchToBranch` / `ensureNodeRow` / `syncSelectionFromDom` / `syncPathLines` / `selectedPathSet` / `collectLineChildren`。
+- 关键函数：`buildBranchModel` / `buildBranchRows` / `branchLinesMarkup` / `renderBranchRows` / `renderBranchRail` / `renderBranchTree` / `renderTree` / `fillBranchCell` / `switchToBranch` / `ensureNodeRow` / `syncSelectionFromDom` / `syncPathLines` / `selectedPathSet` / `collectLineChildren` / `beginBranchWait` / `endBranchWait`。
