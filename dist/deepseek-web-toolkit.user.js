@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1429
+// @version      2026.12.04.1431
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -3102,8 +3102,8 @@
 		for (const root of roots) {
 			if (root.lane === 0) continue;
 			const end = x(root.lane);
-			const curveClass = highlight?.has(root.id) ? "dscf-branch-line is-path" : "dscf-branch-line";
-			parts.push(`<path class="${curveClass}" data-path-root="${root.id}" d="M${start} ${dotY} C${start} ${height * .8} ${end} ${height * .6} ${end} ${height}"/>`);
+			const edgeClass = highlight?.has(root.id) ? "dscf-branch-line is-path" : "dscf-branch-line";
+			parts.push(`<line class="${edgeClass}" data-path-root="${root.id}" x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}

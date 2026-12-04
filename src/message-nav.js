@@ -1335,11 +1335,12 @@ function branchRootLinesMarkup(model, highlight) {
     for (const root of roots) {
         if (root.lane === 0) continue;
         const end = x(root.lane);
-        const curveClass = highlight?.has(root.id)
+        const edgeClass = highlight?.has(root.id)
             ? 'dscf-branch-line is-path'
             : 'dscf-branch-line';
-        parts.push(`<path class="${curveClass}" data-path-root="${root.id}" d="M${start} ${dotY}`
-            + ` C${start} ${height * 0.8} ${end} ${height * 0.6} ${end} ${height}"/>`);
+        // 和下面各行一致：先竖直到行底，再在行底横向分到各根车道
+        parts.push(`<line class="${edgeClass}" data-path-root="${root.id}"`
+            + ` x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
     }
 
     return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}"`
