@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.03.1250
+// @version      2026.12.04.1322
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -594,6 +594,106 @@
             opacity: 1;
         }
 
+        /* [分支图]: DeepSeek 会话有兄弟版本时，列表改成一行一条消息 + 左侧分叉图。
+            面板更宽以容纳多列连线；行高由 JS 与 SVG 高度共同决定 */
+        .dscf-msgnav.is-branch .dscf-msgnav-list {
+            flex-basis: 320px;
+            max-height: min(62vh, 540px);
+        }
+
+        .dscf-msgnav.is-branch .dscf-msgnav-items {
+            max-height: min(calc(62vh - 44px), 496px);
+        }
+
+        /* 分叉图：收起时和文字一起隐藏，只留右侧横线；展开后显示列线与圆点 */
+        .dscf-msgnav-rail {
+            flex: 0 0 auto;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            height: 100%;
+            opacity: 0;
+            transition: opacity 0.18s ease;
+        }
+
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-rail {
+            opacity: 1;
+        }
+
+        .dscf-msgnav-rail svg {
+            display: block;
+            overflow: visible;
+        }
+
+        .dscf-rail-line {
+            fill: none;
+            stroke: var(--dscf-nav-line);
+            stroke-width: 1.2;
+        }
+
+        .dscf-rail-dot {
+            fill: var(--dscf-nav-solid);
+            stroke: var(--dscf-nav-line);
+            stroke-width: 1.4;
+        }
+
+        /* 提问是实心品牌色节点，回答是空心节点；当前路径以外的分支整体变淡 */
+        .dscf-rail-dot:not(.is-off) {
+            stroke: var(--dscf-nav-active);
+        }
+
+        .dscf-rail-dot.is-user {
+            fill: var(--dscf-nav-active);
+            stroke: var(--dscf-nav-active);
+        }
+
+        .dscf-rail-dot.is-off {
+            fill: var(--dscf-nav-solid);
+            stroke: var(--dscf-nav-line);
+        }
+
+        .dscf-rail-dot.is-user.is-off {
+            fill: var(--dscf-nav-solid);
+            stroke: var(--dscf-nav-active);
+        }
+
+        .dscf-rail-dot.is-virtual {
+            fill: var(--dscf-nav-title);
+            stroke: var(--dscf-nav-title);
+        }
+
+        /* 分支图里回答行不再缩进一级（缩进让给分叉图），只矮一档 */
+        .dscf-msgnav.is-branch .dscf-msgnav-item.is-sub {
+            padding-left: 0;
+        }
+
+        .dscf-msgnav.is-branch .dscf-msgnav-item.is-sub .dscf-msgnav-jump {
+            padding-left: 6px;
+        }
+
+        /* 虚拟根：只用来收拢多个首条提问，弱化成一小行提示 */
+        .dscf-msgnav-item.is-root {
+            height: 22px;
+        }
+
+        .dscf-msgnav-item.is-root .dscf-msgnav-text {
+            font-size: 11px;
+        }
+
+        /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-text {
+            opacity: 0.5;
+        }
+
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-icon {
+            opacity: 0.3;
+        }
+
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-text,
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-icon {
+            opacity: 1;
+        }
+
         /* 横线的定位盒固定 16×20，横线本身 8×2；当前项放大 1.5 倍并变成品牌色。
            收起时列表整体不接事件，唯独横线这一小条重新打开命中：触屏第一次点横线
            也能直接跳转，不会因为面板还没展开而丢掉点击 */
@@ -1149,6 +1249,20 @@
 		}
 		const row = (json && json.data && json.data.biz_data && json.data.biz_data.chat_sessions || []).find((session) => session.id === chatId);
 		return row ? row.title : null;
+	}
+	async function fetchHistoryMessages(chatId) {
+		const token = getUserToken();
+		if (!token || !chatId) return null;
+		const res = await pageFetch("/api/v0/chat/history_messages?chat_session_id=" + encodeURIComponent(chatId), { headers: { "Authorization": "Bearer " + token } });
+		let json = null;
+		try {
+			json = await res.json();
+		} catch (e) {
+			return null;
+		}
+		const biz = json && json.data && json.data.biz_data;
+		if (!biz || !Array.isArray(biz.chat_messages) || !biz.chat_messages.length) return null;
+		return biz;
 	}
 	async function renameChat(chatId, fromTitle, toTitle) {
 		const token = getUserToken();
@@ -2096,6 +2210,7 @@
 		{
 			hosts: ["chat.deepseek.com"],
 			windowed: true,
+			branchHistory: true,
 			selector: "[data-virtual-list-item-key]",
 			role: (el) => el.querySelector(".ds-markdown") ? "ASSISTANT" : "USER",
 			content: (el) => deepseekAnswerRoots(el)[0] || el.querySelector(".ds-message") || el,
@@ -2183,7 +2298,16 @@
 		drag: null,
 		flyTimer: null,
 		card: null,
-		bar: null
+		bar: null,
+		branch: null,
+		branchChatId: null,
+		branchLoading: null,
+		branchTimer: null,
+		branchRefetchId: 0,
+		branchRetry: 0,
+		branchSwitching: false,
+		branchTriedChatId: null,
+		branchTriedMax: 0
 	};
 	function readText(el) {
 		const clone = (ADAPTER && ADAPTER.content ? ADAPTER.content(el) : el).cloneNode(true);
@@ -2555,7 +2679,10 @@
 		root.append(card);
 		document.body.appendChild(root);
 		if (window.matchMedia("(hover: hover)").matches) {
-			root.addEventListener("pointerenter", () => root.classList.add("is-open"));
+			root.addEventListener("pointerenter", () => {
+				root.classList.add("is-open");
+				revealActiveRow();
+			});
 			state.onNavMove = trackNavHover;
 			window.addEventListener("pointermove", state.onNavMove, { passive: true });
 		}
@@ -2574,7 +2701,10 @@
 	}
 	function trackNavHover(event) {
 		if (!state.root || state.drag || state.flyTimer) return;
-		state.root.classList.toggle("is-open", navPointInside(event.clientX, event.clientY));
+		const open = navPointInside(event.clientX, event.clientY);
+		const wasOpen = state.root.classList.contains("is-open");
+		state.root.classList.toggle("is-open", open);
+		if (open && !wasOpen) revealActiveRow();
 	}
 	var CARET_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M6.2 3.6 10.6 8l-4.4 4.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	var QUESTION_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.1\" r=\".75\" fill=\"currentColor\"/></svg>";
@@ -2610,8 +2740,500 @@
 			jump.setAttribute("aria-expanded", String(expanded));
 		}
 	}
+	var RAIL_LANE = 11;
+	function messageKey(id) {
+		return "k:data-virtual-list-item-key:" + id;
+	}
+	function readChatId() {
+		const match = location.pathname.match(/\/(?:a\/)?chat\/s\/([^/?#]+)/);
+		return match ? match[1] : null;
+	}
+	function compareMessages(a, b) {
+		if (a.ts !== b.ts) return a.ts - b.ts;
+		const na = Number(a.id);
+		const nb = Number(b.id);
+		if (Number.isFinite(na) && Number.isFinite(nb)) return na - nb;
+		return String(a.id).localeCompare(String(b.id));
+	}
+	function branchMessageText(message) {
+		const parts = [];
+		for (const fragment of message.fragments || []) {
+			if (!fragment || !fragment.content) continue;
+			if (fragment.type === "THINK" || fragment.type === "SEARCH") continue;
+			if (fragment.type === "REQUEST" || fragment.type === "RESPONSE" || fragment.type === "TEXT") parts.push(fragment.content);
+		}
+		if (!parts.length && Array.isArray(message.files)) parts.push(...message.files.map((file) => file.file_name || file.name).filter(Boolean));
+		return parts.join(" ").replace(/\s+/g, " ").trim();
+	}
+	function ancestorPath(nodes, id) {
+		const path = [];
+		const seen = new Set();
+		let node = nodes.get(String(id));
+		while (node && !seen.has(node.id)) {
+			seen.add(node.id);
+			path.push(node);
+			node = node.parentId == null ? null : nodes.get(node.parentId);
+		}
+		return path.reverse();
+	}
+	function isAncestorOf(nodes, ancestorId, id) {
+		let node = nodes.get(String(id));
+		while (node) {
+			if (node.id === ancestorId) return true;
+			node = node.parentId == null ? null : nodes.get(node.parentId);
+		}
+		return false;
+	}
+	function selectedPath(model) {
+		const path = [];
+		const seen = new Set();
+		let node = model.selectedRoot ? model.nodes.get(model.selectedRoot) : null;
+		while (node && !seen.has(node.id)) {
+			seen.add(node.id);
+			path.push(node);
+			const nextId = model.selected.get(node.id);
+			if (!nextId || !node.children.some((child) => child.id === nextId)) break;
+			node = model.nodes.get(nextId);
+		}
+		return path;
+	}
+	function setSelectionFromPath(model, path) {
+		model.selected.clear();
+		model.selectedRoot = path[0]?.id || null;
+		for (let index = 0; index < path.length - 1; index += 1) model.selected.set(path[index].id, path[index + 1].id);
+	}
+	function setSelectionFromLatest(model) {
+		model.selected.clear();
+		let node = model.roots[model.roots.length - 1] || null;
+		model.selectedRoot = node ? node.id : null;
+		while (node && node.children.length) {
+			const next = node.children[node.children.length - 1];
+			model.selected.set(node.id, next.id);
+			node = next;
+		}
+	}
+	function buildBranchModel(chatId, data, previous) {
+		const nodes = new Map();
+		const messages = data.chat_messages || [];
+		const orderIndex = new Map();
+		messages.forEach((message, index) => {
+			const id = String(message.message_id);
+			orderIndex.set(id, index);
+			nodes.set(id, {
+				id,
+				parentId: message.parent_id == null ? null : String(message.parent_id),
+				role: message.role === "USER" ? "USER" : "ASSISTANT",
+				text: branchMessageText(message),
+				ts: Number(message.inserted_at) || 0,
+				children: [],
+				depth: 0
+			});
+		});
+		for (const node of nodes.values()) {
+			const parent = node.parentId == null ? null : nodes.get(node.parentId);
+			if (parent) parent.children.push(node);
+		}
+		for (const node of nodes.values()) node.children.sort(compareMessages);
+		const roots = Array.from(nodes.values()).filter((node) => !node.parentId || !nodes.has(node.parentId)).sort(compareMessages);
+		const assignDepth = (node) => {
+			if (!node) return -1;
+			if (node.depth) return node.depth;
+			const parent = node.parentId == null ? null : nodes.get(node.parentId);
+			node.depth = assignDepth(parent) + 1;
+			return node.depth;
+		};
+		nodes.forEach(assignDepth);
+		const model = {
+			chatId,
+			nodes,
+			roots,
+			orderIndex,
+			hasBranches: roots.length > 1 || Array.from(nodes.values()).some((node) => node.children.length > 1),
+			selected: new Map(),
+			selectedRoot: null,
+			currentId: null,
+			path: [],
+			pathSet: new Set(),
+			rows: [],
+			laneCount: 1,
+			maxId: 0
+		};
+		for (const id of nodes.keys()) {
+			const numeric = Number(id);
+			if (Number.isFinite(numeric)) model.maxId = Math.max(model.maxId, numeric);
+		}
+		const tail = data.chat_session && data.chat_session.current_message_id != null ? String(data.chat_session.current_message_id) : null;
+		const apiPath = tail && nodes.has(tail) ? ancestorPath(nodes, tail) : [];
+		if (previous && previous.chatId === chatId) {
+			model.selectedRoot = previous.selectedRoot && nodes.has(previous.selectedRoot) ? previous.selectedRoot : null;
+			for (const [parentId, childId] of previous.selected) {
+				const parent = nodes.get(parentId);
+				if (parent && parent.children.some((child) => child.id === childId)) model.selected.set(parentId, childId);
+			}
+		}
+		const extendsLocal = !previous || !previous.currentId || !nodes.has(previous.currentId) || isAncestorOf(nodes, previous.currentId, tail);
+		if (apiPath.length && extendsLocal) setSelectionFromPath(model, apiPath);
+		else if (!model.selectedRoot) {
+			if (apiPath.length) setSelectionFromPath(model, apiPath);
+			else setSelectionFromLatest(model);
+		} else if (!model.selected.size) setSelectionFromLatest(model);
+		buildBranchRows(model);
+		return model;
+	}
+	function orderChildren(node, pathSet) {
+		const current = node.children.find((child) => pathSet.has(child.id));
+		if (!current) return node.children;
+		return [current, ...node.children.filter((child) => child !== current)];
+	}
+	function buildBranchRows(model) {
+		const path = selectedPath(model);
+		const pathSet = new Set(path.map((node) => node.id));
+		const rows = [];
+		const active = new Set();
+		const free = [];
+		let nextLane = 0;
+		const allocLane = () => free.length ? free.pop() : nextLane++;
+		const releaseLane = (lane) => {
+			if (!active.has(lane) && !free.includes(lane)) free.push(lane);
+		};
+		const visit = (node, lane) => {
+			const children = node ? orderChildren(node, pathSet) : model.roots.slice();
+			const before = Array.from(active);
+			const extraLanes = [];
+			for (let index = 1; index < children.length; index += 1) extraLanes.push(allocLane());
+			extraLanes.forEach((extra) => active.add(extra));
+			if (node) {
+				if (children.length) active.add(lane);
+				else active.delete(lane);
+			} else active.add(lane);
+			rows.push({
+				node,
+				key: node ? messageKey(node.id) : "branch:root",
+				lane,
+				before,
+				after: Array.from(active),
+				forks: extraLanes.map((to) => ({
+					from: lane,
+					to
+				})),
+				onPath: !node || pathSet.has(node.id)
+			});
+			children.forEach((child, index) => {
+				const childLane = index === 0 ? lane : extraLanes[index - 1];
+				active.add(childLane);
+				visit(child, childLane);
+				releaseLane(childLane);
+			});
+			if (!node) {
+				active.delete(lane);
+				releaseLane(lane);
+			}
+		};
+		visit(null, 0);
+		model.path = path;
+		model.pathSet = pathSet;
+		model.currentId = path[path.length - 1]?.id || null;
+		model.rows = rows;
+		model.laneCount = Math.max(1, nextLane);
+	}
+	function railMarkup(row, laneCount, height) {
+		const width = Math.max(1, laneCount) * RAIL_LANE;
+		const mid = height / 2;
+		const cx = (lane) => lane * RAIL_LANE + RAIL_LANE / 2;
+		const before = new Set(row.before);
+		const after = new Set(row.after);
+		const forkTargets = new Set(row.forks.map((fork) => fork.to));
+		const parts = [];
+		for (let lane = 0; lane < laneCount; lane += 1) {
+			const x = cx(lane);
+			const hasBefore = before.has(lane);
+			const hasAfter = after.has(lane);
+			if (hasBefore) parts.push(`<line class="dscf-rail-line" x1="${x}" y1="0" x2="${x}" y2="${hasAfter ? height : mid}"/>`);
+			else if (hasAfter && !forkTargets.has(lane)) parts.push(`<line class="dscf-rail-line" x1="${x}" y1="${mid}" x2="${x}" y2="${height}"/>`);
+		}
+		for (const fork of row.forks) {
+			const from = cx(fork.from);
+			const to = cx(fork.to);
+			parts.push(`<path class="dscf-rail-line" d="M${from} ${mid} C${from} ${mid + height * .26} ${to} ${mid + height * .1} ${to} ${height}"/>`);
+		}
+		const off = row.onPath ? "" : " is-off";
+		const role = row.node ? row.node.role === "USER" ? " is-user" : "" : " is-virtual";
+		parts.push(`<circle class="dscf-rail-dot${role}${off}" cx="${cx(row.lane)}" cy="${mid}" r="${row.node ? 3.5 : 2.5}"/>`);
+		return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
+	}
+	function renderBranchRows() {
+		ensureDom();
+		const model = state.branch;
+		const nextRows = [];
+		const nextByKey = new Map();
+		let cursor = state.list.firstElementChild;
+		model.rows.forEach((data) => {
+			const row = state.rowsByKey.get(data.key) || document.createElement("div");
+			fillBranchRow(row, data, model.laneCount);
+			nextRows.push(row);
+			nextByKey.set(data.key, row);
+			if (row === cursor) cursor = row.nextElementSibling;
+			else state.list.insertBefore(row, cursor);
+		});
+		state.rows.forEach((row) => {
+			if (!nextByKey.has(row.dataset.key)) row.remove();
+		});
+		state.groups.forEach((group) => group.remove());
+		state.groups = [];
+		state.groupsByKey = new Map();
+		state.rows = nextRows;
+		state.rowsByKey = nextByKey;
+		state.root.classList.add("is-branch");
+		requestAnimationFrame(revealActiveRow);
+	}
+	function revealActiveRow() {
+		if (!state.activeKey) return;
+		const block = state.branch?.hasBranches ? "center" : "nearest";
+		state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
+	}
+	function fillBranchRow(row, data, laneCount) {
+		const node = data.node;
+		const height = !node ? 22 : node.role === "ASSISTANT" ? 24 : 30;
+		const off = !data.onPath;
+		row.className = "dscf-msgnav-item" + (node && node.role === "ASSISTANT" ? " is-sub" : "") + (off ? " is-off" : "") + (!node ? " is-root" : "");
+		row.classList.toggle("is-active", data.key === state.activeKey);
+		row.dataset.key = data.key;
+		row.dataset.messageId = node ? node.id : "";
+		const rail = document.createElement("span");
+		rail.className = "dscf-msgnav-rail";
+		rail.innerHTML = railMarkup(data, laneCount, height);
+		const icon = document.createElement("span");
+		icon.className = "dscf-msgnav-icon";
+		icon.setAttribute("aria-hidden", "true");
+		if (node) icon.innerHTML = node.role === "USER" ? QUESTION_ICON : ANSWER_ICON;
+		const jump = document.createElement("button");
+		jump.type = "button";
+		jump.className = "dscf-msgnav-jump";
+		const label = !node ? "回到会话顶部" : off ? "切换到这条分支：" : "跳到这条消息：";
+		jump.setAttribute("aria-label", label + (node?.text || "（无正文）"));
+		const text = document.createElement("span");
+		text.className = "dscf-msgnav-text";
+		text.textContent = !node ? "会话开始" : node.text || "（无正文）";
+		text.title = node ? node.text || "" : "";
+		jump.append(text);
+		const indicator = document.createElement("span");
+		indicator.className = "dscf-msgnav-indicator";
+		const line = document.createElement("span");
+		line.className = "dscf-msgnav-line";
+		indicator.append(line);
+		row.replaceChildren(rail, icon, jump, indicator);
+		row.onclick = () => {
+			if (!node) {
+				if (state.scroller) state.scroller.scrollTop = 0;
+				return;
+			}
+			if (data.onPath) jumpToBranchNode(node);
+			else switchToBranch(node);
+		};
+	}
+	function jumpToBranchNode(node) {
+		const key = messageKey(node.id);
+		const item = state.itemsByKey.get(key);
+		jumpToKey(key, item && item.el && item.el.isConnected ? item.el : null, key, node.role === "ASSISTANT");
+	}
+	function sleep(ms) {
+		return new Promise((resolve) => setTimeout(resolve, ms));
+	}
+	async function ensureNodeRow(id, timeout) {
+		const selector = `[data-virtual-list-item-key="${id}"]`;
+		let el = document.querySelector(selector);
+		if (el) return el;
+		const model = state.branch;
+		const scroller = state.scroller;
+		const index = model && model.orderIndex.get(String(id));
+		if (scroller && index !== void 0) {
+			const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+			scroller.scrollTop = index / Math.max(1, model.nodes.size - 1) * max;
+		}
+		const started = Date.now();
+		while (Date.now() - started < timeout) {
+			el = document.querySelector(selector);
+			if (el) return el;
+			await sleep(80);
+		}
+		return null;
+	}
+	function findSwitcher(row) {
+		const label = Array.from(row.querySelectorAll("div, span")).find((el) => {
+			if (el.children.length) return false;
+			if (!/^\d+\s*\/\s*\d+$/.test((el.textContent || "").trim())) return false;
+			const group = el.parentElement;
+			return group && Array.from(group.children).filter((child) => child.getAttribute("role") === "button").length >= 2;
+		});
+		if (!label) return null;
+		const group = label.parentElement;
+		const buttons = Array.from(group.children).filter((child) => child.getAttribute("role") === "button");
+		return {
+			index: parseInt(label.textContent, 10),
+			prev: buttons[0],
+			next: buttons[buttons.length - 1]
+		};
+	}
+	async function switchAtNode(siblings, currentId, targetIndex) {
+		let index = siblings.findIndex((node) => node.id === currentId);
+		if (index < 0) return false;
+		let row = await ensureNodeRow(currentId, 1200);
+		if (!row) return false;
+		const first = findSwitcher(row);
+		if (!first) return false;
+		index = first.index - 1;
+		for (let guard = 0; guard <= siblings.length && index !== targetIndex; guard += 1) {
+			const switcher = findSwitcher(row);
+			if (!switcher) return false;
+			const forward = index < targetIndex;
+			const button = forward ? switcher.next : switcher.prev;
+			if (!button || button.getAttribute("aria-disabled") === "true" || button.classList.contains("ds-button--disabled")) return false;
+			button.click();
+			index += forward ? 1 : -1;
+			const expected = siblings[index];
+			if (!expected) return false;
+			await sleep(70);
+			row = await ensureNodeRow(expected.id, 1200);
+			if (!row) return false;
+		}
+		return index === targetIndex;
+	}
+	function syncSelectionFromDom(model) {
+		let deepest = null;
+		for (const el of document.querySelectorAll("[data-virtual-list-item-key]")) {
+			const id = el.getAttribute("data-virtual-list-item-key");
+			const node = id ? model.nodes.get(id) : null;
+			if (node && (!deepest || node.depth > deepest.depth)) deepest = node;
+		}
+		if (!deepest) return;
+		const path = ancestorPath(model.nodes, deepest.id);
+		model.selectedRoot = path[0].id;
+		for (let index = 0; index < path.length - 1; index += 1) model.selected.set(path[index].id, path[index + 1].id);
+	}
+	async function switchToBranch(target) {
+		const model = state.branch;
+		if (!model || state.branchSwitching) return;
+		state.branchSwitching = true;
+		try {
+			for (let guard = 0; guard < 12; guard += 1) {
+				const path = model.path;
+				if (path.some((node) => node.id === target.id)) break;
+				const targetPath = ancestorPath(model.nodes, target.id);
+				let index = 0;
+				while (index < path.length && index < targetPath.length && path[index].id === targetPath[index].id) index += 1;
+				const normalFork = index < path.length;
+				const currentChild = normalFork ? path[index] : path[path.length - 1];
+				const targetChild = targetPath[index];
+				const parentId = normalFork ? currentChild?.parentId : currentChild?.id;
+				if (!currentChild || !targetChild || targetChild.parentId !== parentId) break;
+				const siblings = parentId != null ? model.nodes.get(parentId)?.children || [] : model.roots;
+				const targetIndex = siblings.findIndex((node) => node.id === targetChild.id);
+				if (targetIndex < 0) break;
+				if (!await switchAtNode(siblings, currentChild.id, targetIndex)) break;
+				if (parentId) model.selected.set(parentId, targetChild.id);
+				else model.selectedRoot = targetChild.id;
+				await sleep(80);
+				syncSelectionFromDom(model);
+				buildBranchRows(model);
+				renderItems();
+			}
+			buildBranchRows(model);
+			renderItems();
+			await ensureNodeRow(target.id, 1200);
+			jumpToBranchNode(target);
+			await sleep(320);
+			syncSelectionFromDom(model);
+			buildBranchRows(model);
+			renderItems();
+		} finally {
+			state.branchSwitching = false;
+		}
+	}
+	function resetBranch() {
+		clearTimeout(state.branchTimer);
+		state.branchTimer = null;
+		state.branch = null;
+		state.branchChatId = null;
+		state.branchLoading = null;
+		state.branchRefetchId = 0;
+		state.branchRetry = 0;
+		state.branchTriedChatId = null;
+		state.branchTriedMax = 0;
+		state.root?.classList.remove("is-branch");
+	}
+	async function loadBranch(chatId) {
+		if (state.branchLoading === chatId) return;
+		state.branchLoading = chatId;
+		try {
+			const data = await fetchHistoryMessages(chatId);
+			if (!data || state.branchChatId !== chatId) return;
+			state.branch = buildBranchModel(chatId, data, state.branch && state.branch.chatId === chatId ? state.branch : null);
+			renderItems();
+			updateActive();
+			syncVisibility();
+			keepNavInView();
+		} catch (e) {} finally {
+			if (state.branchLoading === chatId) state.branchLoading = null;
+			let maxDomId = 0;
+			for (const el of getMessageBlocks()) {
+				const id = Number(el.getAttribute("data-virtual-list-item-key"));
+				if (Number.isFinite(id)) maxDomId = Math.max(maxDomId, id);
+			}
+			state.branchTriedChatId = chatId;
+			state.branchTriedMax = Math.max(maxDomId, state.branchRefetchId);
+			if (state.branch && state.branch.chatId === chatId && maxDomId <= state.branch.maxId) {
+				state.branchRefetchId = 0;
+				state.branchRetry = 0;
+			}
+		}
+	}
+	function scheduleBranchLoad(chatId, delay) {
+		clearTimeout(state.branchTimer);
+		state.branchTimer = setTimeout(() => {
+			state.branchTimer = null;
+			loadBranch(chatId);
+		}, delay);
+	}
+	function ensureBranchData() {
+		if (!ADAPTER || !ADAPTER.branchHistory) return;
+		const chatId = readChatId();
+		if (!chatId) return;
+		if (state.root) state.root.classList.toggle("is-branch", !!(state.branch && state.branch.hasBranches));
+		if (state.branchChatId !== chatId) {
+			resetBranch();
+			state.branchChatId = chatId;
+			scheduleBranchLoad(chatId, 300);
+			return;
+		}
+		let maxDomId = 0;
+		for (const el of getMessageBlocks()) {
+			const id = Number(el.getAttribute("data-virtual-list-item-key"));
+			if (Number.isFinite(id)) maxDomId = Math.max(maxDomId, id);
+		}
+		if (!state.branch) {
+			if (state.branchLoading === chatId) return;
+			if (state.branchTriedChatId === chatId && maxDomId <= state.branchTriedMax) return;
+			scheduleBranchLoad(chatId, 800);
+			return;
+		}
+		if (maxDomId <= state.branch.maxId) return;
+		if (state.branchTimer) return;
+		if (state.branchRefetchId < maxDomId) {
+			state.branchRefetchId = maxDomId;
+			state.branchRetry = 0;
+			scheduleBranchLoad(chatId, 1500);
+		} else if (state.branchRetry < 5) {
+			state.branchRetry += 1;
+			scheduleBranchLoad(chatId, 2e3);
+		}
+	}
 	function renderItems() {
 		ensureDom();
+		if (state.branch?.hasBranches) {
+			renderBranchRows();
+			return;
+		}
+		state.root.classList.remove("is-branch");
 		const nextRows = [];
 		const nextByKey = new Map();
 		const nextGroups = [];
@@ -2729,7 +3351,20 @@
 		setEntryExpanded(entry.key, true);
 		jumpToKey(reply.key, reply.el, reply.key, true);
 	}
+	function syncBranchTexts() {
+		state.rows.forEach((row) => {
+			const id = row.dataset.messageId;
+			if (!id) return;
+			const item = state.itemsByKey.get(messageKey(id));
+			if (!item || !item.el || !item.el.isConnected) return;
+			setRowText(row.querySelector(".dscf-msgnav-text"), item.text, "（无正文）");
+		});
+	}
 	function syncEntryTexts() {
+		if (state.branch?.hasBranches) {
+			syncBranchTexts();
+			return;
+		}
 		const entryByKey = new Map(state.entries.map((entry) => [entry.key, entry]));
 		const replyByKey = new Map();
 		state.entries.forEach((entry) => entry.replies.forEach((reply, index) => {
@@ -2915,6 +3550,7 @@
 	}
 	function clearMessageNav() {
 		detachScroller();
+		resetBranch();
 		state.entries = [];
 		state.signature = "";
 		state.activeKey = null;
@@ -2930,6 +3566,7 @@
 	}
 	function resetDiscovery() {
 		identity = createIdentity();
+		resetBranch();
 		state.items = [];
 		state.itemsByKey = new Map();
 		state.entries = [];
@@ -2978,6 +3615,7 @@
 	}
 	function refreshMessageNav() {
 		const entries = mergePass(readPass());
+		ensureBranchData();
 		if (entries.length < MIN_ENTRIES) {
 			if (!state.items.length) clearMessageNav();
 			else if (state.rows.length) renderItems();
@@ -3039,6 +3677,8 @@
 		state.watchTimer = null;
 		clearInterval(state.historyTimer);
 		state.historyTimer = null;
+		resetBranch();
+		state.branchSwitching = false;
 		state.haloToken += 1;
 		state.halo?.remove();
 		state.halo = null;

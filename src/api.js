@@ -43,6 +43,30 @@ export async function fetchServerTitle(chatId) {
     return row ? row.title : null;
 }
 
+// 读取整棵会话消息树：导航的分支图靠它拿到当前分支以外的消息。
+// 页面只渲染当前分支，DOM 里看不到兄弟版本；接口返回 chat_messages（带 parent_id）
+// 和 chat_session.current_message_id（当前末端），导航据此还原分叉与当前路径
+export async function fetchHistoryMessages(chatId) {
+    const token = getUserToken();
+    if (!token || !chatId) return null;
+
+    const res = await pageFetch(
+        '/api/v0/chat/history_messages?chat_session_id=' + encodeURIComponent(chatId),
+        { headers: { 'Authorization': 'Bearer ' + token } }
+    );
+
+    let json = null;
+    try {
+        json = await res.json();
+    } catch (e) {
+        return null;
+    }
+
+    const biz = json && json.data && json.data.biz_data;
+    if (!biz || !Array.isArray(biz.chat_messages) || !biz.chat_messages.length) return null;
+    return biz;
+}
+
 // 调用 DeepSeek 自己的重命名接口改路径；成功后再更新本地显示
 export async function renameChat(chatId, fromTitle, toTitle) {
     const token = getUserToken();

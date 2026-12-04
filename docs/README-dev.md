@@ -36,6 +36,17 @@
 - 展开时面板顶部有一条 28px 高、底部带分割线的工具条：左端六点把手提示可拖，右端内联 SVG 的跳顶、跳底与隐藏按钮；跳顶/跳底直接改滚动容器 `scrollTop` 到 0 / 最大高度，不做动画，并像条目跳转一样锁住选中的首条 / 末条回答，避免底部那几条没越过基准线时高亮停在倒数第二条；隐藏把 `state.dismissed` 置位、只隐藏本次页面的导航，刷新后重新识别恢复，不动条目识别、滚动监听与高亮，也不写存储
 - 工具条整条可拖：拖动时卡片双轴跟手并夹在视口内，松手按卡片中线所在半屏带 260ms 过渡滑到左/右边缘（跨边时内容镜像立刻切换、卡片位置不跳）；位置以 `{ side, ratio }` 写进 `NAV_POSITION_KEY`（`message_nav_position`），`ratio` 是卡片顶边占视口高度的比例（百分比定位），换算后再夹回可移动范围（0 贴顶 → 视口高 − 卡片高）；刷新、切会话、手机版/电脑版切换、横竖屏旋转后都按同一比例还原（`rescaleNavPosition` 在视口变化时整体重摆），条目增减只在越界时由 `keepNavInView` 纠正视觉位置、不改锚点（差值 <1px 不动），避免长会话里面板随条目变多而上浮；旧版只存像素 `top`，读到时按当前视口折成比例。指针事件挂在 window 上，拖动与飞行期间都保持展开态。几何一律按卡片外壳 `.dscf-msgnav-list`（`state.card`）量，不要用条目容器 `.dscf-msgnav-items`（`state.list`）的矩形：条目上方压着 28px 顶栏，拿条目顶边当卡片顶边会让按下的瞬间整块下沉一个顶栏高度，单击不拖也会停在下沉位置
 
+## 分支图要点（DeepSeek）
+
+- 会话页只渲染当前分支，兄弟版本（编辑提问、重新生成）在 DOM 里看不到；导航额外调用 `GET /api/v0/chat/history_messages?chat_session_id=<id>`（`src/api.js` 的 `fetchHistoryMessages`）取整棵消息树，`chat_messages` 的 `message_id` / `parent_id` 连树，`chat_session.current_message_id` 是当前末端
+- **`data-virtual-list-item-key` 的值就是消息 id**，所以树的节点、当前路径、跳转和展开统一用这个 id 对齐，不再按正文猜
+- 只有消息树真的存在分叉（多个根或任一节点有多个孩子）才切到分支图；普通线性会话继续用原来的提问/回答列表，避免把导航变成完整流水账
+- 分支图一行一条消息，左侧内联 SVG 画分叉：当前路径的孩子排第一、沿主列继续，其余兄弟各开新列；没有记录的选择就停在当前节点，不猜兄弟分支。提问是实心品牌色圆点、回答是空心圆点，非当前路径的分支圆点和文字降透明度
+- 面板在分支模式下加宽到 320px、最高 62vh（默认垂直居中，展开时把当前行滚到面板中间，防止下沿被输入框盖住）；收起成横线时图与文字一起隐藏，只留右侧横线
+- 点击当前路径上的行直接跳转；点击其他分支时沿目标祖先链找分叉，操作原生版本切换器（行内 `n / m` 文本两侧的 `role=button`，不依赖混淆 class），每次只切一段并等待重渲染，直到目标进入当前路径，再跳过去
+- 原生切换是纯前端重渲染，不会更新服务端 `current_message_id`；切换后用原始 DOM 的 `[data-virtual-list-item-key]`（不能按可见矩形过滤，虚拟列表可能还没量尺寸）回溯实际选中的后续路径，写回本地选择。之后 `history_messages` 重新拉取时，旧选择优先保留；只有服务端路径是在本地路径后继续追加（发了新消息）才采用服务端路径
+- 流式回答 / 新消息的 id 超过树里的最大 id 时延迟补拉一次，最多重试 5 次；接口失败或空会话时静默退回纯 DOM 导航，并记录已试过的进度，避免每轮刷新重复请求
+
 ## 安装与调试
 
 ```shell
@@ -105,6 +116,7 @@ nub run dev
 - **改名输入框顶替会话行**：`input.ds-input__input` 不是行的子元素，`rebuild` 检测到就跳过一次重排。
 - **补前缀要核对服务端**：`ensureServerTitle` 写完读一次列表，仍是末段就再补写；期间 `isRestoringTitle` 暂停重排。
 - **签名跳过**：展开/折叠不改变签名，必须 `rebuild(true)`。
+- **DeepSeek 消息 id 即虚拟列表 key**：分支树、当前路径、跳转、展开都按 `data-virtual-list-item-key` 对齐，不要按正文或序号反推。
 
 ## 启动与热更新
 
@@ -119,7 +131,8 @@ nub run dev
 - 滚动区 `.ds-scroll-area`；内容 `._77cdc67`；置顶分组标题“置顶”/“Pinned”。
 - 会话项 `<a class="_546d736" href="/a/chat/s/<id>">`，子元素 `[0]` 焦点环、`[1]` 标题、`[2]` “更多”。
 - 选中 class `b64fb9ae`；菜单项文字在 `.ds-dropdown-menu-option__label`。
-- 消息项带 `data-virtual-list-item-key`（会话内从 0 递增，切会话会复用）；回答正文包在 `.ds-assistant-message-main-content` 里，思考块（标题栏 + `.ds-think-content`）在它外面，折叠后思考内容会从 DOM 消失，只剩标题栏。
+- 消息项带 `data-virtual-list-item-key`，**值就是服务端 `chat_messages[].message_id`**（不是会话内序号；切会话会整份换新）；回答正文包在 `.ds-assistant-message-main-content` 里，思考块（标题栏 + `.ds-think-content`）在它外面，折叠后思考内容会从 DOM 消失，只剩标题栏。
+- 有兄弟版本的消息行内会出现原生版本切换器：一段纯文本 `n / m`，左右各一颗 `role=button`（禁用侧带 `ds-button--disabled`）；切换是纯前端重渲染，不发请求。导航只按这个文本结构定位，不依赖外层混淆 class。
 - 混淆 class 是脆弱契约，改选择器时同步 `dom.js` 与 `main.js` 的 `checkFrontUpdating`。
 
 ## 改动路径
@@ -131,6 +144,7 @@ nub run dev
 - 拖动/放置 → `drag.js`；置顶 `pin.js`；改名 `api.js`
 - 展开持久化 → `storage.js` + `constants.js`
 - 通用消息导航 → `message-nav.js`；原生导航隐藏与消息区留白 → `styles.js`
+- DeepSeek 分支图 / 分支切换 → `message-nav.js`（`buildBranchModel` / `switchToBranch`）+ `api.js`（`fetchHistoryMessages`）
 - 思考折叠 → `think-collapse.js`
 - DeepSeek 前端更新 → `dom.js` + `checkFrontUpdating`
 - 新增交互状态 → `runtime.js` + `runtime.disposers`
