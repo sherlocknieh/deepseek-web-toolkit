@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1322
+// @version      2026.12.04.1345
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -594,90 +594,125 @@
             opacity: 1;
         }
 
-        /* [分支图]: DeepSeek 会话有兄弟版本时，列表改成一行一条消息 + 左侧分叉图。
-            面板更宽以容纳多列连线；行高由 JS 与 SVG 高度共同决定 */
+        /* [分支图]: DeepSeek 有兄弟版本时切成平行网格——横轴是分支车道，纵轴是消息深度。
+            同一分叉点的兄弟版本并排在同一行；面板宽度由 JS 按车道数写进内联 flex */
         .dscf-msgnav.is-branch .dscf-msgnav-list {
-            flex-basis: 320px;
             max-height: min(62vh, 540px);
         }
 
         .dscf-msgnav.is-branch .dscf-msgnav-items {
             max-height: min(calc(62vh - 44px), 496px);
+            padding: 6px 0;
+            overflow-x: auto;
         }
 
-        /* 分叉图：收起时和文字一起隐藏，只留右侧横线；展开后显示列线与圆点 */
-        .dscf-msgnav-rail {
-            flex: 0 0 auto;
-            display: inline-flex;
+        /* 一个深度一行；列宽由 JS 写进 --dscf-branch-col，右边留出收起时的横线 */
+        .dscf-msgnav-branchrow {
+            position: relative;
+            display: grid;
+            grid-template-columns: repeat(var(--dscf-branch-cols), var(--dscf-branch-col));
+            align-items: stretch;
+            box-sizing: border-box;
+        }
+
+        /* 收起时只留右侧横线；这一小条单独接事件，面板收起时也能点 */
+        .dscf-msgnav-branchhit {
+            position: absolute;
+            right: 0;
+            top: 50%;
+            z-index: 1;
+            display: flex;
             align-items: center;
             justify-content: center;
-            height: 100%;
+            width: 16px;
+            height: 20px;
+            margin-top: -10px;
+            pointer-events: auto;
+            cursor: pointer;
+        }
+
+        .dscf-msgnav-branchrow.is-active-row .dscf-msgnav-branchhit .dscf-msgnav-line {
+            background-color: var(--dscf-nav-active);
+            transform: scale(1.5);
+        }
+
+        /* 分叉图：收起时和文字一起隐藏，展开后显示车道与圆点 */
+        .dscf-msgnav-branchlines {
+            position: absolute;
+            left: 0;
+            top: 0;
+            display: block;
+            overflow: visible;
+            pointer-events: none;
             opacity: 0;
             transition: opacity 0.18s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-rail {
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-branchlines {
             opacity: 1;
         }
 
-        .dscf-msgnav-rail svg {
-            display: block;
-            overflow: visible;
-        }
-
-        .dscf-rail-line {
+        .dscf-branch-line {
             fill: none;
             stroke: var(--dscf-nav-line);
             stroke-width: 1.2;
         }
 
-        .dscf-rail-dot {
+        .dscf-branch-dot {
             fill: var(--dscf-nav-solid);
             stroke: var(--dscf-nav-line);
             stroke-width: 1.4;
         }
 
         /* 提问是实心品牌色节点，回答是空心节点；当前路径以外的分支整体变淡 */
-        .dscf-rail-dot:not(.is-off) {
+        .dscf-branch-dot:not(.is-off) {
             stroke: var(--dscf-nav-active);
         }
 
-        .dscf-rail-dot.is-user {
+        .dscf-branch-dot.is-user {
             fill: var(--dscf-nav-active);
             stroke: var(--dscf-nav-active);
         }
 
-        .dscf-rail-dot.is-off {
+        .dscf-branch-dot.is-off {
             fill: var(--dscf-nav-solid);
             stroke: var(--dscf-nav-line);
         }
 
-        .dscf-rail-dot.is-user.is-off {
+        .dscf-branch-dot.is-user.is-off {
             fill: var(--dscf-nav-solid);
             stroke: var(--dscf-nav-active);
         }
 
-        .dscf-rail-dot.is-virtual {
-            fill: var(--dscf-nav-title);
-            stroke: var(--dscf-nav-title);
+        /* 车道里的消息格子：圆点画在格子左缘，正文从圆点右侧开始 */
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell,
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+            height: 100%;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            padding: 0 4px 0 22px;
+            box-sizing: border-box;
         }
 
-        /* 分支图里回答行不再缩进一级（缩进让给分叉图），只矮一档 */
-        .dscf-msgnav.is-branch .dscf-msgnav-item.is-sub {
-            padding-left: 0;
+        .dscf-msgnav-branchcell .dscf-msgnav-text {
+            flex: 1 1 auto;
+            min-width: 0;
+            font-size: 12px;
+            line-height: 20px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
-        .dscf-msgnav.is-branch .dscf-msgnav-item.is-sub .dscf-msgnav-jump {
-            padding-left: 6px;
+        .dscf-msgnav-branchcell.is-sub .dscf-msgnav-text {
+            font-size: 11.5px;
         }
 
-        /* 虚拟根：只用来收拢多个首条提问，弱化成一小行提示 */
-        .dscf-msgnav-item.is-root {
-            height: 22px;
-        }
-
-        .dscf-msgnav-item.is-root .dscf-msgnav-text {
-            font-size: 11px;
+        .dscf-msgnav-branchcell.is-active {
+            background-color: rgba(103, 112, 254, 0.08);
+            border-radius: 4px;
         }
 
         /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
@@ -2647,9 +2682,11 @@
 		state.activeKey = key;
 		const owner = entryOfReply(key);
 		if (owner) setEntryExpanded(owner.key, true);
+		state.list?.querySelectorAll(".dscf-msgnav-branchrow.is-active-row").forEach((row) => row.classList.remove("is-active-row"));
 		state.rows.forEach((row) => {
 			const active = row.dataset.key === key;
 			row.classList.toggle("is-active", active);
+			if (active) row.closest(".dscf-msgnav-branchrow")?.classList.add("is-active-row");
 			if (active && state.root && state.root.matches(":hover")) row.scrollIntoView({ block: "nearest" });
 		});
 	}
@@ -2740,7 +2777,6 @@
 			jump.setAttribute("aria-expanded", String(expanded));
 		}
 	}
-	var RAIL_LANE = 11;
 	function messageKey(id) {
 		return "k:data-virtual-list-item-key:" + id;
 	}
@@ -2885,104 +2921,135 @@
 		if (!current) return node.children;
 		return [current, ...node.children.filter((child) => child !== current)];
 	}
+	var BRANCH_ROW_H = 34;
+	var BRANCH_TOP = 9;
+	function branchColumnWidth(lanes) {
+		const base = lanes <= 2 ? 200 : lanes <= 4 ? 150 : 118;
+		const fit = Math.floor((Math.max(260, window.innerWidth - 32) - 20) / Math.max(1, lanes));
+		return Math.max(92, Math.min(base, fit));
+	}
 	function buildBranchRows(model) {
 		const path = selectedPath(model);
 		const pathSet = new Set(path.map((node) => node.id));
+		const roots = orderChildren({ children: model.roots }, pathSet);
+		let order = 0;
+		const visit = (node) => {
+			node.order = order++;
+			node.orderedChildren = orderChildren(node, pathSet);
+			node.orderedChildren.forEach(visit);
+		};
+		roots.forEach(visit);
 		const rows = [];
-		const active = new Set();
-		const free = [];
-		let nextLane = 0;
-		const allocLane = () => free.length ? free.pop() : nextLane++;
-		const releaseLane = (lane) => {
-			if (!active.has(lane) && !free.includes(lane)) free.push(lane);
-		};
-		const visit = (node, lane) => {
-			const children = node ? orderChildren(node, pathSet) : model.roots.slice();
-			const before = Array.from(active);
-			const extraLanes = [];
-			for (let index = 1; index < children.length; index += 1) extraLanes.push(allocLane());
-			extraLanes.forEach((extra) => active.add(extra));
-			if (node) {
-				if (children.length) active.add(lane);
-				else active.delete(lane);
-			} else active.add(lane);
-			rows.push({
-				node,
-				key: node ? messageKey(node.id) : "branch:root",
-				lane,
-				before,
-				after: Array.from(active),
-				forks: extraLanes.map((to) => ({
-					from: lane,
-					to
-				})),
-				onPath: !node || pathSet.has(node.id)
-			});
-			children.forEach((child, index) => {
-				const childLane = index === 0 ? lane : extraLanes[index - 1];
-				active.add(childLane);
-				visit(child, childLane);
-				releaseLane(childLane);
-			});
-			if (!node) {
-				active.delete(lane);
-				releaseLane(lane);
+		for (const node of model.nodes.values()) {
+			const depth = node.depth || 0;
+			(rows[depth] || (rows[depth] = [])).push(node);
+			node.lane = null;
+		}
+		for (let depth = 0; depth < rows.length; depth += 1) if (!rows[depth]) rows[depth] = [];
+		rows.forEach((nodes) => nodes.sort((a, b) => a.order - b.order));
+		const lastDepth = [];
+		rows.forEach((nodes, depth) => {
+			const used = new Set();
+			for (const node of nodes) {
+				const parent = node.parentId == null ? null : model.nodes.get(node.parentId);
+				if (parent && parent.orderedChildren[0] === node && parent.lane != null) {
+					node.lane = parent.lane;
+					used.add(node.lane);
+					lastDepth[node.lane] = depth;
+				}
 			}
-		};
-		visit(null, 0);
+			for (const node of nodes) {
+				if (node.lane != null) continue;
+				let lane = 0;
+				while (lane < lastDepth.length && (used.has(lane) || lastDepth[lane] >= depth)) lane += 1;
+				if (lane === lastDepth.length) lastDepth.push(depth);
+				else lastDepth[lane] = depth;
+				node.lane = lane;
+				used.add(lane);
+			}
+			nodes.sort((a, b) => a.lane - b.lane);
+		});
+		model.rootsOrdered = roots;
 		model.path = path;
 		model.pathSet = pathSet;
 		model.currentId = path[path.length - 1]?.id || null;
 		model.rows = rows;
-		model.laneCount = Math.max(1, nextLane);
+		model.laneCount = Math.max(1, lastDepth.length);
+		model.colWidth = branchColumnWidth(model.laneCount);
 	}
-	function railMarkup(row, laneCount, height) {
-		const width = Math.max(1, laneCount) * RAIL_LANE;
-		const mid = height / 2;
-		const cx = (lane) => lane * RAIL_LANE + RAIL_LANE / 2;
-		const before = new Set(row.before);
-		const after = new Set(row.after);
-		const forkTargets = new Set(row.forks.map((fork) => fork.to));
+	function branchLinesMarkup(nodes, model, col) {
+		const width = model.laneCount * col;
+		const height = BRANCH_ROW_H;
+		const dotY = 21.5;
+		const x = (lane) => lane * col + 12;
 		const parts = [];
-		for (let lane = 0; lane < laneCount; lane += 1) {
-			const x = cx(lane);
-			const hasBefore = before.has(lane);
-			const hasAfter = after.has(lane);
-			if (hasBefore) parts.push(`<line class="dscf-rail-line" x1="${x}" y1="0" x2="${x}" y2="${hasAfter ? height : mid}"/>`);
-			else if (hasAfter && !forkTargets.has(lane)) parts.push(`<line class="dscf-rail-line" x1="${x}" y1="${mid}" x2="${x}" y2="${height}"/>`);
+		for (const node of nodes) {
+			const cx = x(node.lane);
+			const parent = node.parentId == null ? null : model.nodes.get(node.parentId);
+			if (parent && parent.depth === node.depth - 1) {
+				const px = x(parent.lane);
+				if (px === cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
+				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${BRANCH_TOP * .8} ${cx} ${BRANCH_TOP * .2} ${cx} ${BRANCH_TOP} L${cx} ${dotY}"/>`);
+			}
+			if (node.children.length) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
+			const off = model.pathSet.has(node.id) ? "" : " is-off";
+			const role = node.role === "USER" ? " is-user" : "";
+			parts.push(`<circle class="dscf-branch-dot${role}${off}" cx="${cx}" cy="${dotY}" r="3.5"/>`);
 		}
-		for (const fork of row.forks) {
-			const from = cx(fork.from);
-			const to = cx(fork.to);
-			parts.push(`<path class="dscf-rail-line" d="M${from} ${mid} C${from} ${mid + height * .26} ${to} ${mid + height * .1} ${to} ${height}"/>`);
-		}
-		const off = row.onPath ? "" : " is-off";
-		const role = row.node ? row.node.role === "USER" ? " is-user" : "" : " is-virtual";
-		parts.push(`<circle class="dscf-rail-dot${role}${off}" cx="${cx(row.lane)}" cy="${mid}" r="${row.node ? 3.5 : 2.5}"/>`);
-		return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
+		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}
 	function renderBranchRows() {
 		ensureDom();
 		const model = state.branch;
-		const nextRows = [];
-		const nextByKey = new Map();
-		let cursor = state.list.firstElementChild;
-		model.rows.forEach((data) => {
-			const row = state.rowsByKey.get(data.key) || document.createElement("div");
-			fillBranchRow(row, data, model.laneCount);
-			nextRows.push(row);
-			nextByKey.set(data.key, row);
-			if (row === cursor) cursor = row.nextElementSibling;
-			else state.list.insertBefore(row, cursor);
+		const col = model.colWidth = branchColumnWidth(model.laneCount);
+		const contentWidth = model.laneCount * col;
+		const panelWidth = Math.max(320, contentWidth);
+		state.card.style.flex = `0 0 ${panelWidth}px`;
+		state.card.style.maxWidth = "calc(100vw - 32px)";
+		const cells = [];
+		const cellsByKey = new Map();
+		const rowEls = model.rows.map((nodes, depth) => {
+			const row = document.createElement("div");
+			row.className = "dscf-msgnav-branchrow";
+			row.dataset.depth = depth;
+			row.classList.toggle("is-active-row", nodes.some((node) => messageKey(node.id) === state.activeKey));
+			row.style.width = `${panelWidth}px`;
+			row.style.height = `${BRANCH_ROW_H}px`;
+			row.style.setProperty("--dscf-branch-col", `${col}px`);
+			row.style.setProperty("--dscf-branch-cols", model.laneCount);
+			row.innerHTML = branchLinesMarkup(nodes, model, col);
+			nodes.forEach((node) => {
+				const key = messageKey(node.id);
+				const cell = document.createElement("div");
+				fillBranchCell(cell, node, model);
+				row.appendChild(cell);
+				cells.push(cell);
+				cellsByKey.set(key, cell);
+			});
+			const hit = document.createElement("span");
+			hit.className = "dscf-msgnav-branchhit";
+			const line = document.createElement("span");
+			line.className = "dscf-msgnav-line";
+			hit.append(line);
+			hit.onclick = (event) => {
+				event.stopPropagation();
+				const node = nodes.find((item) => model.pathSet.has(item.id)) || nodes[0];
+				if (!node) return;
+				if (model.pathSet.has(node.id)) jumpToBranchNode(node);
+				else switchToBranch(node);
+			};
+			row.appendChild(hit);
+			return row;
 		});
-		state.rows.forEach((row) => {
-			if (!nextByKey.has(row.dataset.key)) row.remove();
-		});
-		state.groups.forEach((group) => group.remove());
+		const scrollTop = state.list.scrollTop;
+		const scrollLeft = state.list.scrollLeft;
+		state.list.replaceChildren(...rowEls);
+		state.list.scrollTop = scrollTop;
+		state.list.scrollLeft = scrollLeft;
+		state.rows = cells;
+		state.rowsByKey = cellsByKey;
 		state.groups = [];
 		state.groupsByKey = new Map();
-		state.rows = nextRows;
-		state.rowsByKey = nextByKey;
 		state.root.classList.add("is-branch");
 		requestAnimationFrame(revealActiveRow);
 	}
@@ -2991,44 +3058,27 @@
 		const block = state.branch?.hasBranches ? "center" : "nearest";
 		state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 	}
-	function fillBranchRow(row, data, laneCount) {
-		const node = data.node;
-		const height = !node ? 22 : node.role === "ASSISTANT" ? 24 : 30;
-		const off = !data.onPath;
-		row.className = "dscf-msgnav-item" + (node && node.role === "ASSISTANT" ? " is-sub" : "") + (off ? " is-off" : "") + (!node ? " is-root" : "");
-		row.classList.toggle("is-active", data.key === state.activeKey);
-		row.dataset.key = data.key;
-		row.dataset.messageId = node ? node.id : "";
-		const rail = document.createElement("span");
-		rail.className = "dscf-msgnav-rail";
-		rail.innerHTML = railMarkup(data, laneCount, height);
+	function fillBranchCell(cell, node, model) {
+		const key = messageKey(node.id);
+		const off = !model.pathSet.has(node.id);
+		cell.className = "dscf-msgnav-item dscf-msgnav-branchcell" + (node.role === "ASSISTANT" ? " is-sub" : "") + (off ? " is-off" : "");
+		cell.classList.toggle("is-active", key === state.activeKey);
+		cell.dataset.key = key;
+		cell.dataset.messageId = node.id;
+		cell.style.gridColumn = String(node.lane + 1);
 		const icon = document.createElement("span");
 		icon.className = "dscf-msgnav-icon";
 		icon.setAttribute("aria-hidden", "true");
-		if (node) icon.innerHTML = node.role === "USER" ? QUESTION_ICON : ANSWER_ICON;
-		const jump = document.createElement("button");
-		jump.type = "button";
-		jump.className = "dscf-msgnav-jump";
-		const label = !node ? "回到会话顶部" : off ? "切换到这条分支：" : "跳到这条消息：";
-		jump.setAttribute("aria-label", label + (node?.text || "（无正文）"));
+		icon.innerHTML = node.role === "USER" ? QUESTION_ICON : ANSWER_ICON;
 		const text = document.createElement("span");
 		text.className = "dscf-msgnav-text";
-		text.textContent = !node ? "会话开始" : node.text || "（无正文）";
-		text.title = node ? node.text || "" : "";
-		jump.append(text);
-		const indicator = document.createElement("span");
-		indicator.className = "dscf-msgnav-indicator";
-		const line = document.createElement("span");
-		line.className = "dscf-msgnav-line";
-		indicator.append(line);
-		row.replaceChildren(rail, icon, jump, indicator);
-		row.onclick = () => {
-			if (!node) {
-				if (state.scroller) state.scroller.scrollTop = 0;
-				return;
-			}
-			if (data.onPath) jumpToBranchNode(node);
-			else switchToBranch(node);
+		text.textContent = node.text || "（无正文）";
+		text.title = node.text || "";
+		cell.title = node.text || "";
+		cell.replaceChildren(icon, text);
+		cell.onclick = () => {
+			if (off) switchToBranch(node);
+			else jumpToBranchNode(node);
 		};
 	}
 	function jumpToBranchNode(node) {
@@ -3046,12 +3096,13 @@
 		const model = state.branch;
 		const scroller = state.scroller;
 		const index = model && model.orderIndex.get(String(id));
-		if (scroller && index !== void 0) {
-			const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-			scroller.scrollTop = index / Math.max(1, model.nodes.size - 1) * max;
-		}
 		const started = Date.now();
 		while (Date.now() - started < timeout) {
+			if (scroller && index !== void 0) {
+				const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+				const desired = index / Math.max(1, model.nodes.size - 1) * max;
+				if (Math.abs(scroller.scrollTop - desired) > 4) scroller.scrollTop = desired;
+			}
 			el = document.querySelector(selector);
 			if (el) return el;
 			await sleep(80);
@@ -3093,6 +3144,7 @@
 			const expected = siblings[index];
 			if (!expected) return false;
 			await sleep(70);
+			if (index === targetIndex) return true;
 			row = await ensureNodeRow(expected.id, 1200);
 			if (!row) return false;
 		}
@@ -3160,6 +3212,10 @@
 		state.branchTriedChatId = null;
 		state.branchTriedMax = 0;
 		state.root?.classList.remove("is-branch");
+		if (state.card) {
+			state.card.style.flex = "";
+			state.card.style.maxWidth = "";
+		}
 	}
 	async function loadBranch(chatId) {
 		if (state.branchLoading === chatId) return;
@@ -3234,6 +3290,11 @@
 			return;
 		}
 		state.root.classList.remove("is-branch");
+		state.card.style.flex = "";
+		state.card.style.maxWidth = "";
+		state.rowsByKey.forEach((row) => {
+			row.style.gridColumn = "";
+		});
 		const nextRows = [];
 		const nextByKey = new Map();
 		const nextGroups = [];
@@ -3472,6 +3533,7 @@
 	}
 	function rescaleNavPosition() {
 		if (!state.position || !state.root || state.drag || state.flyTimer) return;
+		if (state.branch?.hasBranches) renderItems();
 		applyNavPosition(state.position);
 	}
 	function flyNavTo(side, cardLeft, cardTop) {

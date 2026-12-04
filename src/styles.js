@@ -508,90 +508,125 @@ export function addCSSClass() {
             opacity: 1;
         }
 
-        /* [分支图]: DeepSeek 会话有兄弟版本时，列表改成一行一条消息 + 左侧分叉图。
-            面板更宽以容纳多列连线；行高由 JS 与 SVG 高度共同决定 */
+        /* [分支图]: DeepSeek 有兄弟版本时切成平行网格——横轴是分支车道，纵轴是消息深度。
+            同一分叉点的兄弟版本并排在同一行；面板宽度由 JS 按车道数写进内联 flex */
         .dscf-msgnav.is-branch .dscf-msgnav-list {
-            flex-basis: 320px;
             max-height: min(62vh, 540px);
         }
 
         .dscf-msgnav.is-branch .dscf-msgnav-items {
             max-height: min(calc(62vh - 44px), 496px);
+            padding: 6px 0;
+            overflow-x: auto;
         }
 
-        /* 分叉图：收起时和文字一起隐藏，只留右侧横线；展开后显示列线与圆点 */
-        .dscf-msgnav-rail {
-            flex: 0 0 auto;
-            display: inline-flex;
+        /* 一个深度一行；列宽由 JS 写进 --dscf-branch-col，右边留出收起时的横线 */
+        .dscf-msgnav-branchrow {
+            position: relative;
+            display: grid;
+            grid-template-columns: repeat(var(--dscf-branch-cols), var(--dscf-branch-col));
+            align-items: stretch;
+            box-sizing: border-box;
+        }
+
+        /* 收起时只留右侧横线；这一小条单独接事件，面板收起时也能点 */
+        .dscf-msgnav-branchhit {
+            position: absolute;
+            right: 0;
+            top: 50%;
+            z-index: 1;
+            display: flex;
             align-items: center;
             justify-content: center;
-            height: 100%;
+            width: 16px;
+            height: 20px;
+            margin-top: -10px;
+            pointer-events: auto;
+            cursor: pointer;
+        }
+
+        .dscf-msgnav-branchrow.is-active-row .dscf-msgnav-branchhit .dscf-msgnav-line {
+            background-color: var(--dscf-nav-active);
+            transform: scale(1.5);
+        }
+
+        /* 分叉图：收起时和文字一起隐藏，展开后显示车道与圆点 */
+        .dscf-msgnav-branchlines {
+            position: absolute;
+            left: 0;
+            top: 0;
+            display: block;
+            overflow: visible;
+            pointer-events: none;
             opacity: 0;
             transition: opacity 0.18s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-rail {
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-branchlines {
             opacity: 1;
         }
 
-        .dscf-msgnav-rail svg {
-            display: block;
-            overflow: visible;
-        }
-
-        .dscf-rail-line {
+        .dscf-branch-line {
             fill: none;
             stroke: var(--dscf-nav-line);
             stroke-width: 1.2;
         }
 
-        .dscf-rail-dot {
+        .dscf-branch-dot {
             fill: var(--dscf-nav-solid);
             stroke: var(--dscf-nav-line);
             stroke-width: 1.4;
         }
 
         /* 提问是实心品牌色节点，回答是空心节点；当前路径以外的分支整体变淡 */
-        .dscf-rail-dot:not(.is-off) {
+        .dscf-branch-dot:not(.is-off) {
             stroke: var(--dscf-nav-active);
         }
 
-        .dscf-rail-dot.is-user {
+        .dscf-branch-dot.is-user {
             fill: var(--dscf-nav-active);
             stroke: var(--dscf-nav-active);
         }
 
-        .dscf-rail-dot.is-off {
+        .dscf-branch-dot.is-off {
             fill: var(--dscf-nav-solid);
             stroke: var(--dscf-nav-line);
         }
 
-        .dscf-rail-dot.is-user.is-off {
+        .dscf-branch-dot.is-user.is-off {
             fill: var(--dscf-nav-solid);
             stroke: var(--dscf-nav-active);
         }
 
-        .dscf-rail-dot.is-virtual {
-            fill: var(--dscf-nav-title);
-            stroke: var(--dscf-nav-title);
+        /* 车道里的消息格子：圆点画在格子左缘，正文从圆点右侧开始 */
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell,
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+            height: 100%;
+            min-width: 0;
+            display: flex;
+            align-items: center;
+            justify-content: flex-start;
+            padding: 0 4px 0 22px;
+            box-sizing: border-box;
         }
 
-        /* 分支图里回答行不再缩进一级（缩进让给分叉图），只矮一档 */
-        .dscf-msgnav.is-branch .dscf-msgnav-item.is-sub {
-            padding-left: 0;
+        .dscf-msgnav-branchcell .dscf-msgnav-text {
+            flex: 1 1 auto;
+            min-width: 0;
+            font-size: 12px;
+            line-height: 20px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
 
-        .dscf-msgnav.is-branch .dscf-msgnav-item.is-sub .dscf-msgnav-jump {
-            padding-left: 6px;
+        .dscf-msgnav-branchcell.is-sub .dscf-msgnav-text {
+            font-size: 11.5px;
         }
 
-        /* 虚拟根：只用来收拢多个首条提问，弱化成一小行提示 */
-        .dscf-msgnav-item.is-root {
-            height: 22px;
-        }
-
-        .dscf-msgnav-item.is-root .dscf-msgnav-text {
-            font-size: 11px;
+        .dscf-msgnav-branchcell.is-active {
+            background-color: rgba(103, 112, 254, 0.08);
+            border-radius: 4px;
         }
 
         /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
