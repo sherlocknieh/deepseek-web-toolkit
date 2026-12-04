@@ -1494,6 +1494,8 @@ function renderBranchRows() {
 
         // 右侧单列正文：优先当前路径，当前路径已结束时退回这一行第一条
         const primary = visibleNodes.find(node => model.pathSet.has(node.id)) || visibleNodes[0];
+        // 收起态只留当前路径节点：路径结束后的其它分支行在窄条里隐藏
+        row.classList.toggle('is-offpath', !model.pathSet.has(primary.id));
         const textBox = document.createElement('div');
         textBox.className = 'dscf-msgnav-branchtext';
         const cell = document.createElement('div');

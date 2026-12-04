@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1727
+// @version      2026.12.04.1732
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -247,9 +247,9 @@
             box-shadow: inset 0 0 0 1.5px rgba(103, 112, 254, 0.55);
         }
 
-        /* 通用消息导航（所有站点；DeepSeek 的原生导航已隐藏）：右侧一列横线，
+        /* 通用消息导航（所有站点；DeepSeek 的原生导航已隐藏）：右侧一列节点圆点，
            悬停展开成 240 宽、按内容高度垂直居中的实色提问列表。
-           容器高度跟着横线数量走，收起时命中区只有 34px 宽的一小条，
+           容器高度跟着圆点数量走，收起时命中区只有 34px 宽的一小条，
            不会留下一整条透明区域挡住正文右侧的点击 */
         .dscf-msgnav {
             --dscf-nav-solid: #ffffff;
@@ -833,6 +833,56 @@
         .dscf-msgnav-item.is-active .dscf-msgnav-text {
             color: var(--dscf-nav-active);
             font-weight: 500;
+        }
+
+        /* [收起态节点轨]: 收起时不再显示一排小横线，而是把每行右侧的指示器换成
+           一条竖轨 + 节点圆点；有分叉的站点只保留当前路径所在的节点行。
+           竖轨画在行上而不是容器上，滚动和条目增删时都能跟着行对齐；
+           展开后仍用原来的行尾横线/分支图圆点 */
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item::before,
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            right: 7px;
+            width: 2px;
+            border-radius: 1px;
+            background-color: var(--dscf-nav-line);
+            opacity: 0.7;
+        }
+
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-line {
+            width: 7px;
+            height: 7px;
+            border: 1.5px solid var(--dscf-nav-line);
+            border-radius: 50%;
+            background-color: var(--dscf-nav-solid);
+            box-sizing: border-box;
+        }
+
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-active .dscf-msgnav-line,
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-active-row .dscf-msgnav-branchhit .dscf-msgnav-line {
+            border-color: var(--dscf-nav-active);
+            background-color: var(--dscf-nav-active);
+            transform: scale(1.35);
+        }
+
+        /* 收起态只保留当前路径：路径结束后的其它分支行不占窄条，悬停后再完整展开 */
+        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-offpath {
+            display: none;
+        }
+
+        /* 导航吸附到左边时，节点轨和命中圆点跟着贴左边缘，与条目镜像保持一致 */
+        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item::before,
+        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
+            right: auto;
+            left: 7px;
+        }
+
+        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchhit {
+            right: auto;
+            left: 0;
         }
 
         /* 深色主题：各站点标记不同（ChatGPT/Grok 用 html.dark，DeepSeek 用 body.dark，
@@ -3205,6 +3255,7 @@
 				rows.push(dot);
 			});
 			const primary = visibleNodes.find((node) => model.pathSet.has(node.id)) || visibleNodes[0];
+			row.classList.toggle("is-offpath", !model.pathSet.has(primary.id));
 			const textBox = document.createElement("div");
 			textBox.className = "dscf-msgnav-branchtext";
 			const cell = document.createElement("div");
