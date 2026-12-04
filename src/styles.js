@@ -233,30 +233,42 @@ export function addCSSClass() {
             pointer-events: auto;
         }
 
-        /* [导航展开按钮]: 收起态整条节点轨都可点，点一下才展开面板；
-           展开后按钮隐藏，点面板外部或按 Esc 收起 */
-        .dscf-msgnav-toggle {
+        /* [悬停预览]: 收起态悬停圆点时只在节点轨旁边显示这一条的正文；
+           预览本身可点，点了跳到该条并展开完整面板 */
+        .dscf-msgnav-preview {
             position: absolute;
             top: 0;
-            bottom: 0;
-            right: 0;
-            display: none;
-            width: 34px;
-            padding: 0;
-            border: 0;
-            background: transparent;
-            cursor: pointer;
+            right: calc(100% + 8px);
+            max-width: min(240px, calc(100vw - 64px));
+            padding: 7px 10px;
+            border: 1px solid var(--dscf-nav-divider);
+            border-radius: 6px;
+            background-color: var(--dscf-nav-solid);
+            box-shadow: var(--dscf-nav-shadow);
+            color: var(--dscf-nav-hover);
+            font-size: 12px;
+            line-height: 18px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            transform: translateY(-50%);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.12s ease;
+            z-index: 6;
+        }
+
+        .dscf-msgnav-preview.is-visible {
+            opacity: 1;
+            visibility: visible;
             pointer-events: auto;
-            z-index: 5;
+            cursor: pointer;
         }
 
-        .dscf-msgnav:not(.is-open):not(.is-flying):not(.is-dragging):not(:has(:focus-visible)) .dscf-msgnav-toggle {
-            display: block;
-        }
-
-        .dscf-msgnav.is-left .dscf-msgnav-toggle {
+        .dscf-msgnav.is-left .dscf-msgnav-preview {
             right: auto;
-            left: 0;
+            left: calc(100% + 8px);
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；

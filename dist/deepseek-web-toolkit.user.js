@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1739
+// @version      2026.12.04.1746
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -319,30 +319,42 @@
             pointer-events: auto;
         }
 
-        /* [导航展开按钮]: 收起态整条节点轨都可点，点一下才展开面板；
-           展开后按钮隐藏，点面板外部或按 Esc 收起 */
-        .dscf-msgnav-toggle {
+        /* [悬停预览]: 收起态悬停圆点时只在节点轨旁边显示这一条的正文；
+           预览本身可点，点了跳到该条并展开完整面板 */
+        .dscf-msgnav-preview {
             position: absolute;
             top: 0;
-            bottom: 0;
-            right: 0;
-            display: none;
-            width: 34px;
-            padding: 0;
-            border: 0;
-            background: transparent;
-            cursor: pointer;
+            right: calc(100% + 8px);
+            max-width: min(240px, calc(100vw - 64px));
+            padding: 7px 10px;
+            border: 1px solid var(--dscf-nav-divider);
+            border-radius: 6px;
+            background-color: var(--dscf-nav-solid);
+            box-shadow: var(--dscf-nav-shadow);
+            color: var(--dscf-nav-hover);
+            font-size: 12px;
+            line-height: 18px;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            transform: translateY(-50%);
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
+            transition: opacity 0.12s ease;
+            z-index: 6;
+        }
+
+        .dscf-msgnav-preview.is-visible {
+            opacity: 1;
+            visibility: visible;
             pointer-events: auto;
-            z-index: 5;
+            cursor: pointer;
         }
 
-        .dscf-msgnav:not(.is-open):not(.is-flying):not(.is-dragging):not(:has(:focus-visible)) .dscf-msgnav-toggle {
-            display: block;
-        }
-
-        .dscf-msgnav.is-left .dscf-msgnav-toggle {
+        .dscf-msgnav.is-left .dscf-msgnav-preview {
             right: auto;
-            left: 0;
+            left: calc(100% + 8px);
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；
@@ -2485,6 +2497,9 @@
 		onIntent: null,
 		onOutsidePointer: null,
 		onNavKeydown: null,
+		preview: null,
+		previewTarget: null,
+		previewTimer: null,
 		expanded: new Set(),
 		dismissed: false,
 		shown: false,
@@ -2893,17 +2908,33 @@
 		bar.addEventListener("pointerdown", startNavDrag);
 		const items = document.createElement("div");
 		items.className = "dscf-msgnav-items";
-		const toggle = document.createElement("button");
-		toggle.type = "button";
-		toggle.className = "dscf-msgnav-toggle";
-		toggle.setAttribute("aria-label", "展开消息导航");
-		toggle.addEventListener("click", (event) => {
+		const preview = document.createElement("div");
+		preview.className = "dscf-msgnav-preview";
+		preview.addEventListener("pointerenter", () => clearTimeout(state.previewTimer));
+		preview.addEventListener("pointerleave", scheduleHidePreview);
+		preview.addEventListener("click", (event) => {
 			event.stopPropagation();
-			openNav();
+			const target = state.previewTarget;
+			hidePreview();
+			target?.click();
 		});
-		card.append(bar, items, toggle);
-		root.append(card);
+		card.append(bar, items);
+		root.append(card, preview);
 		document.body.appendChild(root);
+		state.preview = preview;
+		root.addEventListener("click", () => {
+			if (!root.classList.contains("is-open")) openNav();
+		});
+		items.addEventListener("pointerover", (event) => {
+			if (!state.root || state.root.classList.contains("is-open") || state.root.classList.contains("is-flying") || state.drag) return;
+			const hit = event.target.closest?.(".dscf-msgnav-indicator, .dscf-msgnav-branchhit");
+			if (hit) showPreview(hit);
+		});
+		items.addEventListener("pointerout", (event) => {
+			if (!event.target.closest?.(".dscf-msgnav-indicator, .dscf-msgnav-branchhit")) return;
+			if (event.relatedTarget && state.preview?.contains(event.relatedTarget)) return;
+			scheduleHidePreview();
+		});
 		state.onOutsidePointer = (event) => {
 			if (!state.root || !state.root.classList.contains("is-open") || state.drag) return;
 			if (navPointInside(event.clientX, event.clientY)) return;
@@ -2921,8 +2952,32 @@
 	}
 	function openNav() {
 		if (!state.root) return;
+		hidePreview();
 		state.root.classList.add("is-open");
 		revealActiveRow();
+	}
+	function showPreview(hit) {
+		const row = hit.closest?.(".dscf-msgnav-branchrow, .dscf-msgnav-item");
+		const text = row?.querySelector(".dscf-msgnav-text")?.textContent?.trim();
+		if (!row || !text || !state.preview) return;
+		clearTimeout(state.previewTimer);
+		state.previewTarget = hit;
+		state.preview.textContent = text;
+		state.preview.classList.add("is-visible");
+		const rootRect = state.root.getBoundingClientRect();
+		const rowRect = row.getBoundingClientRect();
+		const top = rowRect.top - rootRect.top + rowRect.height / 2;
+		state.preview.style.top = `${top}px`;
+	}
+	function scheduleHidePreview() {
+		clearTimeout(state.previewTimer);
+		state.previewTimer = setTimeout(hidePreview, 90);
+	}
+	function hidePreview() {
+		clearTimeout(state.previewTimer);
+		state.previewTimer = null;
+		state.preview?.classList.remove("is-visible");
+		state.previewTarget = null;
 	}
 	function navPointInside(x, y) {
 		if (!state.root || !state.card) return false;
@@ -3272,6 +3327,7 @@
 		rootHit.innerHTML = "<span class=\"dscf-msgnav-line\"></span>";
 		rootHit.onclick = (event) => {
 			event.stopPropagation();
+			openNav();
 			jumpToRoot();
 		};
 		rootRow.append(rootRail, rootTextBox, rootHit);
@@ -3313,6 +3369,7 @@
 				dot.title = node.text || "";
 				dot.onclick = (event) => {
 					event.stopPropagation();
+					openNav();
 					if (off) {
 						switchToBranch(node);
 						return;
@@ -3341,6 +3398,7 @@
 			hit.append(line);
 			hit.onclick = (event) => {
 				event.stopPropagation();
+				openNav();
 				if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
 				else switchToBranch(primary);
 			};
@@ -3398,6 +3456,7 @@
 		if (isAnswer) cell.replaceChildren(icon, text);
 		else cell.replaceChildren(caret, icon, text);
 		cell.onclick = () => {
+			openNav();
 			if (off) {
 				switchToBranch(node);
 				return;
@@ -3789,7 +3848,10 @@
 		if (!state.root) return;
 		if (state.entries.length >= MIN_ENTRIES) state.shown = true;
 		const visible = !state.dismissed && state.shown;
-		if (!visible) state.root.classList.remove("is-open");
+		if (!visible) {
+			state.root.classList.remove("is-open");
+			hidePreview();
+		}
 		state.root.classList.toggle("is-visible", visible);
 	}
 	function readNavPosition() {
@@ -4122,6 +4184,10 @@
 		state.drag = null;
 		clearTimeout(state.flyTimer);
 		state.flyTimer = null;
+		clearTimeout(state.previewTimer);
+		state.previewTimer = null;
+		state.preview = null;
+		state.previewTarget = null;
 		if (runtime.refreshMessageNav === refreshMessageNav) runtime.refreshMessageNav = null;
 	}
 	var THINK_SELECTOR = ".ds-think-content";

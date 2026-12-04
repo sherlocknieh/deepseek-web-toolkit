@@ -220,6 +220,10 @@ const state = {
     // 点击展开后，点面板外部 / Esc 收起；监听函数登记在这里，teardown 时统一移除
     onOutsidePointer: null,
     onNavKeydown: null,
+    // 收起态悬停单条预览：只显示当前指向的一条，点击预览直接跳转并展开面板
+    preview: null,
+    previewTarget: null,
+    previewTimer: null,
     // 已点开的提问 key：回答子条目默认折叠，点击提问才展开；
     // 滚动到某条回答时自动把它的提问加进来，重画后仍按它恢复展开态
     expanded: new Set(),
@@ -840,19 +844,40 @@ function ensureDom() {
     const items = document.createElement('div');
     items.className = 'dscf-msgnav-items';
 
-    // [导航展开按钮]: 收起态覆盖整条节点轨，点一下再展开；不依赖悬浮
-    const toggle = document.createElement('button');
-    toggle.type = 'button';
-    toggle.className = 'dscf-msgnav-toggle';
-    toggle.setAttribute('aria-label', '展开消息导航');
-    toggle.addEventListener('click', event => {
+    // [悬停预览]: 收起态只显示指针所在那一条的正文；预览可点，点了跳到该条并展开面板
+    const preview = document.createElement('div');
+    preview.className = 'dscf-msgnav-preview';
+    preview.addEventListener('pointerenter', () => clearTimeout(state.previewTimer));
+    preview.addEventListener('pointerleave', scheduleHidePreview);
+    preview.addEventListener('click', event => {
         event.stopPropagation();
-        openNav();
+        const target = state.previewTarget;
+        hidePreview();
+        target?.click();
     });
 
-    card.append(bar, items, toggle);
-    root.append(card);
+    card.append(bar, items);
+    root.append(card, preview);
     document.body.appendChild(root);
+    state.preview = preview;
+
+    // 点节点轨空白处展开面板；点圆点/条目由各自的点击处理先跳转，再展开
+    root.addEventListener('click', () => {
+        if (!root.classList.contains('is-open')) openNav();
+    });
+
+    items.addEventListener('pointerover', event => {
+        if (!state.root || state.root.classList.contains('is-open')
+            || state.root.classList.contains('is-flying') || state.drag) return;
+        const hit = event.target.closest?.('.dscf-msgnav-indicator, .dscf-msgnav-branchhit');
+        if (hit) showPreview(hit);
+    });
+    items.addEventListener('pointerout', event => {
+        const hit = event.target.closest?.('.dscf-msgnav-indicator, .dscf-msgnav-branchhit');
+        if (!hit) return;
+        if (event.relatedTarget && state.preview?.contains(event.relatedTarget)) return;
+        scheduleHidePreview();
+    });
 
     // 点面板外部收起；拖拽和点内部条目不收起。Escape 也能关
     state.onOutsidePointer = event => {
@@ -877,8 +902,38 @@ function ensureDom() {
 // 点击节点轨才展开面板；打开后把当前条目滚进可见范围
 function openNav() {
     if (!state.root) return;
+    hidePreview();
     state.root.classList.add('is-open');
     revealActiveRow();
+}
+
+// 收起态悬停：只把指针所在的一条正文放进预览气泡，不展开整块面板
+function showPreview(hit) {
+    const row = hit.closest?.('.dscf-msgnav-branchrow, .dscf-msgnav-item');
+    const text = row?.querySelector('.dscf-msgnav-text')?.textContent?.trim();
+    if (!row || !text || !state.preview) return;
+
+    clearTimeout(state.previewTimer);
+    state.previewTarget = hit;
+    state.preview.textContent = text;
+    state.preview.classList.add('is-visible');
+
+    const rootRect = state.root.getBoundingClientRect();
+    const rowRect = row.getBoundingClientRect();
+    const top = rowRect.top - rootRect.top + rowRect.height / 2;
+    state.preview.style.top = `${top}px`;
+}
+
+function scheduleHidePreview() {
+    clearTimeout(state.previewTimer);
+    state.previewTimer = setTimeout(hidePreview, 90);
+}
+
+function hidePreview() {
+    clearTimeout(state.previewTimer);
+    state.previewTimer = null;
+    state.preview?.classList.remove('is-visible');
+    state.previewTarget = null;
 }
 
 // 指针是否落在导航上：收起时只认右侧节点轨那一小条，展开后连同整块面板都算
@@ -1454,6 +1509,7 @@ function renderBranchRows() {
     rootHit.innerHTML = '<span class="dscf-msgnav-line"></span>';
     rootHit.onclick = event => {
         event.stopPropagation();
+        openNav();
         jumpToRoot();
     };
 
@@ -1512,6 +1568,7 @@ function renderBranchRows() {
             dot.title = node.text || '';
             dot.onclick = event => {
                 event.stopPropagation();
+                openNav();
                 if (off) {
                     switchToBranch(node);
                     return;
@@ -1548,6 +1605,7 @@ function renderBranchRows() {
         hit.append(line);
         hit.onclick = event => {
             event.stopPropagation();
+            openNav();
             if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
             else switchToBranch(primary);
         };
@@ -1630,6 +1688,7 @@ function fillBranchCell(cell, node, model, highlightSet) {
     if (isAnswer) cell.replaceChildren(icon, text);
     else cell.replaceChildren(caret, icon, text);
     cell.onclick = () => {
+        openNav();
         if (off) {
             switchToBranch(node);
             return;
@@ -2160,7 +2219,10 @@ function syncVisibility() {
     if (state.entries.length >= MIN_ENTRIES) state.shown = true;
     const visible = !state.dismissed && state.shown;
     // 收起时一并放掉悬停锁定，下次展开重新按指针位置决定
-    if (!visible) state.root.classList.remove('is-open');
+    if (!visible) {
+        state.root.classList.remove('is-open');
+        hidePreview();
+    }
     state.root.classList.toggle('is-visible', visible);
 }
 
@@ -2608,6 +2670,10 @@ export function teardownMessageNav() {
     state.drag = null;
     clearTimeout(state.flyTimer);
     state.flyTimer = null;
+    clearTimeout(state.previewTimer);
+    state.previewTimer = null;
+    state.preview = null;
+    state.previewTarget = null;
 
     if (runtime.refreshMessageNav === refreshMessageNav) {
         runtime.refreshMessageNav = null;
