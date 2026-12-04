@@ -764,6 +764,8 @@ export function addCSSClass() {
             height: 2px;
             border-radius: 4px;
             background-color: var(--dscf-nav-line);
+            /* 展开面板不再显示行尾小横线；收起态的节点圆点由下面的节点轨规则重新打开 */
+            opacity: 0;
             transition: background-color 0.2s ease, transform 0.2s ease;
         }
 
@@ -811,6 +813,7 @@ export function addCSSClass() {
             border-radius: 50%;
             background-color: var(--dscf-nav-solid);
             box-sizing: border-box;
+            opacity: 1;
         }
 
         .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-active .dscf-msgnav-line,

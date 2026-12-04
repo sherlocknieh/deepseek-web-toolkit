@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1746
+// @version      2026.12.04.1807
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -850,6 +850,8 @@
             height: 2px;
             border-radius: 4px;
             background-color: var(--dscf-nav-line);
+            /* 展开面板不再显示行尾小横线；收起态的节点圆点由下面的节点轨规则重新打开 */
+            opacity: 0;
             transition: background-color 0.2s ease, transform 0.2s ease;
         }
 
@@ -897,6 +899,7 @@
             border-radius: 50%;
             background-color: var(--dscf-nav-solid);
             box-sizing: border-box;
+            opacity: 1;
         }
 
         .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-active .dscf-msgnav-line,

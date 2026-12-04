@@ -98,3 +98,7 @@ DeepSeek 网页端增强油猴脚本（Vite + vite-plugin-monkey）：KaTeX 复�
 | 各站点的导航适配项 | `src/message-nav.js` 的 `SITE_ADAPTERS` |
 
 目录结构、命令或发布流程变化时同步更新本文件与开发文档。
+
+## 自动记录
+
+- 每轮改动完成后，询问是否把获得的新信息、新状态写入文档。
