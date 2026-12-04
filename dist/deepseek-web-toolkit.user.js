@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1428
+// @version      2026.12.04.1429
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -716,6 +716,11 @@
 
         .dscf-branchdot.is-user.is-off {
             background-color: var(--dscf-nav-solid);
+            border-color: var(--dscf-nav-active);
+        }
+
+        /* 路径上的回答节点：保持空心区分角色，但边框也变品牌色 */
+        .dscf-branchdot:not(.is-off) {
             border-color: var(--dscf-nav-active);
         }
 

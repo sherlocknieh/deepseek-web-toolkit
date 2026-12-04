@@ -633,6 +633,11 @@ export function addCSSClass() {
             border-color: var(--dscf-nav-active);
         }
 
+        /* 路径上的回答节点：保持空心区分角色，但边框也变品牌色 */
+        .dscf-branchdot:not(.is-off) {
+            border-color: var(--dscf-nav-active);
+        }
+
         .dscf-branchdot.is-active {
             transform: scale(1.3);
         }
