@@ -1159,69 +1159,47 @@ const BRANCH_TOP = 9;
 const BRANCH_LANE = 14;
 const BRANCH_TEXT = 240;
 
-// 建行：每行是一个深度，行里按车道放节点。
-// 第一遍让每个节点的第一个孩子继承父车道（当前路径因此贴着主流）；
-// 第二遍给其余兄弟找一条「本轮没用、且已经结束」的空车道。
-// 这样同一深度的兄弟并排，车道还能在旧分支结束后复用，不会按叶子数无限变宽
+// 车道按子树分块：每棵子树占一段连续列，第一个孩子接父列，其余孩子依次排在
+// 前面兄弟的整棵子树之后。块与块不重叠，父节点到孩子的连线不会跨过别的分支。
+// 顺序只看树的自然顺序（时间/id），当前分支不会因为被选中而换列
 function buildBranchRows(model) {
     const path = selectedPath(model);
     const pathSet = new Set(path.map(node => node.id));
-    // 车道只按树的自然顺序（时间/id）分配，不把当前分支提到第一列：
-    // 切进某条分支时，它留在原来的车道上高亮，位置不跳动
     const roots = model.roots.slice();
-
     let order = 0;
-    const visit = node => {
+
+    const layout = (node, startLane) => {
+        node.lane = startLane;
         node.order = order++;
         node.orderedChildren = node.children;
-        node.orderedChildren.forEach(visit);
+
+        let cursor = startLane;
+        for (const child of node.children) {
+            cursor += layout(child, cursor);
+        }
+        node.width = Math.max(1, cursor - startLane);
+        return node.width;
     };
-    roots.forEach(visit);
+
+    let laneCount = 0;
+    for (const root of roots) laneCount += layout(root, laneCount);
 
     const rows = [];
     for (const node of model.nodes.values()) {
         const depth = node.depth || 0;
         (rows[depth] || (rows[depth] = [])).push(node);
-        node.lane = null;
     }
     for (let depth = 0; depth < rows.length; depth += 1) {
         if (!rows[depth]) rows[depth] = [];
     }
-    rows.forEach(nodes => nodes.sort((a, b) => a.order - b.order));
-
-    // lastDepth[lane] = 这条车道最后被占用的深度；只有更深的行才能复用它
-    const lastDepth = [];
-    rows.forEach((nodes, depth) => {
-        const used = new Set();
-
-        for (const node of nodes) {
-            const parent = node.parentId == null ? null : model.nodes.get(node.parentId);
-            if (parent && parent.orderedChildren[0] === node && parent.lane != null) {
-                node.lane = parent.lane;
-                used.add(node.lane);
-                lastDepth[node.lane] = depth;
-            }
-        }
-
-        for (const node of nodes) {
-            if (node.lane != null) continue;
-            let lane = 0;
-            while (lane < lastDepth.length && (used.has(lane) || lastDepth[lane] >= depth)) lane += 1;
-            if (lane === lastDepth.length) lastDepth.push(depth);
-            else lastDepth[lane] = depth;
-            node.lane = lane;
-            used.add(lane);
-        }
-
-        nodes.sort((a, b) => a.lane - b.lane);
-    });
+    rows.forEach(nodes => nodes.sort((a, b) => a.lane - b.lane));
 
     model.rootsOrdered = roots;
     model.path = path;
     model.pathSet = pathSet;
     model.currentId = path[path.length - 1]?.id || null;
     model.rows = rows;
-    model.laneCount = Math.max(1, lastDepth.length);
+    model.laneCount = Math.max(1, laneCount);
 }
 
 // 节点是否可见：提问始终可见，回答要所属提问展开后才出现
@@ -1230,24 +1208,23 @@ function isBranchNodeVisible(node) {
         || (node.parentId != null && state.branchExpanded.has(node.parentId));
 }
 
-// 最近的可见祖先：折叠的回答被整行移除，子提问的连线要跨过它直接接到上面的提问
-function nearestVisibleAncestor(node, model) {
-    let parent = node.parentId == null ? null : model.nodes.get(node.parentId);
-    while (parent && !isBranchNodeVisible(parent)) {
-        parent = parent.parentId == null ? null : model.nodes.get(parent.parentId);
-    }
-    return parent;
+// 收集这条分支在折叠图上真正的可见孩子：父节点被折叠时继续往它的孩子里找，
+// 这样连线会跳过被删掉的回答行，直接连到下面的提问
+function collectVisibleChildren(node, model) {
+    const children = [];
+    const walk = current => {
+        for (const child of current.children) {
+            if (isBranchNodeVisible(child)) children.push(child);
+            else walk(child);
+        }
+    };
+    walk(node);
+    return children;
 }
 
-// 是否还有可见的后代：没有的话，提问下方的竖线也不该留下断头
-function hasVisibleDescendant(node, model) {
-    return node.children.some(child =>
-        isBranchNodeVisible(child) || hasVisibleDescendant(child, model));
-}
-
-// 一行里的所有分叉线：子节点从最近的可见祖先车道拐到自己的车道，再竖直到圆点；
-// 还有可见后代的节点圆点下方继续画竖线，交给下一可见行接上。
-// 折叠回答所在的行整行不渲染，所以它那一截连线也一起消失
+// 一行里的分叉线：每个节点只从上边界竖直落到自己的圆点；需要分叉时在行底
+// 横向拉到各可见孩子的车道，再让下一行从顶部竖直接上。
+// 横向线都在父行底部，不会穿过同一行其他兄弟的圆点
 function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
     const width = model.laneCount * BRANCH_LANE;
     const top = Math.min(BRANCH_TOP, height / 2);
@@ -1257,22 +1234,19 @@ function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
 
     for (const node of nodes) {
         const cx = x(node.lane);
-        const ancestor = nearestVisibleAncestor(node, model);
-        if (!ancestor) {
-            // 多个根都从上方那个虚拟根节点分下来
-            parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-        } else {
-            const px = x(ancestor.lane);
-            if (px === cx) {
-                parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-            } else {
-                parts.push(`<path class="dscf-branch-line" d="M${px} 0`
-                    + ` C${px} ${top * 0.8} ${cx} ${top * 0.2} ${cx} ${top}`
-                    + ` L${cx} ${top} L${cx} ${dotY}"/>`);
+        // 从上一行底部接进来的竖线
+        parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
+
+        const children = collectVisibleChildren(node, model);
+        if (!children.length) continue;
+
+        // 圆点下方先走到行底，再在行底分到各孩子的车道
+        parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
+        for (const child of children) {
+            const tx = x(child.lane);
+            if (tx !== cx) {
+                parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
             }
-        }
-        if (hasVisibleDescendant(node, model)) {
-            parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
         }
     }
 
@@ -1360,7 +1334,7 @@ function renderBranchRows() {
     rows.push(rootDot, rootCell);
 
     // 折叠的回答整行不渲染：圆点、正文、右侧横线和那一截连线一起消失，
-    // 子提问的连线改由 nearestVisibleAncestor 直接接到上面的提问
+    // 子提问的连线改由 collectVisibleChildren 直接接到上面的提问
     const rowEls = [];
     model.rows.forEach((nodes, depth) => {
         const visibleNodes = nodes.filter(isBranchNodeVisible);

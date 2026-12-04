@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1406
+// @version      2026.12.04.1410
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2980,59 +2980,42 @@
 		const pathSet = new Set(path.map((node) => node.id));
 		const roots = model.roots.slice();
 		let order = 0;
-		const visit = (node) => {
+		const layout = (node, startLane) => {
+			node.lane = startLane;
 			node.order = order++;
 			node.orderedChildren = node.children;
-			node.orderedChildren.forEach(visit);
+			let cursor = startLane;
+			for (const child of node.children) cursor += layout(child, cursor);
+			node.width = Math.max(1, cursor - startLane);
+			return node.width;
 		};
-		roots.forEach(visit);
+		let laneCount = 0;
+		for (const root of roots) laneCount += layout(root, laneCount);
 		const rows = [];
 		for (const node of model.nodes.values()) {
 			const depth = node.depth || 0;
 			(rows[depth] || (rows[depth] = [])).push(node);
-			node.lane = null;
 		}
 		for (let depth = 0; depth < rows.length; depth += 1) if (!rows[depth]) rows[depth] = [];
-		rows.forEach((nodes) => nodes.sort((a, b) => a.order - b.order));
-		const lastDepth = [];
-		rows.forEach((nodes, depth) => {
-			const used = new Set();
-			for (const node of nodes) {
-				const parent = node.parentId == null ? null : model.nodes.get(node.parentId);
-				if (parent && parent.orderedChildren[0] === node && parent.lane != null) {
-					node.lane = parent.lane;
-					used.add(node.lane);
-					lastDepth[node.lane] = depth;
-				}
-			}
-			for (const node of nodes) {
-				if (node.lane != null) continue;
-				let lane = 0;
-				while (lane < lastDepth.length && (used.has(lane) || lastDepth[lane] >= depth)) lane += 1;
-				if (lane === lastDepth.length) lastDepth.push(depth);
-				else lastDepth[lane] = depth;
-				node.lane = lane;
-				used.add(lane);
-			}
-			nodes.sort((a, b) => a.lane - b.lane);
-		});
+		rows.forEach((nodes) => nodes.sort((a, b) => a.lane - b.lane));
 		model.rootsOrdered = roots;
 		model.path = path;
 		model.pathSet = pathSet;
 		model.currentId = path[path.length - 1]?.id || null;
 		model.rows = rows;
-		model.laneCount = Math.max(1, lastDepth.length);
+		model.laneCount = Math.max(1, laneCount);
 	}
 	function isBranchNodeVisible(node) {
 		return node.role === "USER" || node.parentId != null && state.branchExpanded.has(node.parentId);
 	}
-	function nearestVisibleAncestor(node, model) {
-		let parent = node.parentId == null ? null : model.nodes.get(node.parentId);
-		while (parent && !isBranchNodeVisible(parent)) parent = parent.parentId == null ? null : model.nodes.get(parent.parentId);
-		return parent;
-	}
-	function hasVisibleDescendant(node, model) {
-		return node.children.some((child) => isBranchNodeVisible(child) || hasVisibleDescendant(child, model));
+	function collectVisibleChildren(node, model) {
+		const children = [];
+		const walk = (current) => {
+			for (const child of current.children) if (isBranchNodeVisible(child)) children.push(child);
+			else walk(child);
+		};
+		walk(node);
+		return children;
 	}
 	function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
 		const width = model.laneCount * BRANCH_LANE;
@@ -3042,14 +3025,14 @@
 		const parts = [];
 		for (const node of nodes) {
 			const cx = x(node.lane);
-			const ancestor = nearestVisibleAncestor(node, model);
-			if (!ancestor) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-			else {
-				const px = x(ancestor.lane);
-				if (px === cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${top * .8} ${cx} ${top * .2} ${cx} ${top} L${cx} ${top} L${cx} ${dotY}"/>`);
+			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
+			const children = collectVisibleChildren(node, model);
+			if (!children.length) continue;
+			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
+			for (const child of children) {
+				const tx = x(child.lane);
+				if (tx !== cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
 			}
-			if (hasVisibleDescendant(node, model)) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}
