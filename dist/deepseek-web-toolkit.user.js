@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1416
+// @version      2026.12.04.1419
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -3025,8 +3025,8 @@
 		const parts = [];
 		for (const node of nodes) {
 			const cx = x(node.lane);
-			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
 			const children = collectLineChildren(node, renderedDepths);
+			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
 			if (!children.length) continue;
 			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
 			for (const child of children) {

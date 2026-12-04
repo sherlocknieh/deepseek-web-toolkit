@@ -1208,8 +1208,8 @@ function isBranchNodeVisible(node) {
         || (node.parentId != null && state.branchExpanded.has(node.parentId));
 }
 
-// 这一行里真正参与连线的孩子：子节点所在深度还有别的回答展开时，子节点虽然
-// 本身折叠，也要留一条穿行线；整行都没展开则继续往孩子里找，直到下一个会渲染的行
+// 这一行里真正参与连线的孩子：这个深度只要会渲染，上面的圆点就会显示，
+// 所以直接连到它；整行都没展开则继续往孩子里找，直到下一个会渲染的行
 function collectLineChildren(node, renderedDepths) {
     const children = [];
     const walk = current => {
@@ -1234,10 +1234,10 @@ function branchLinesMarkup(nodes, model, height, renderedDepths) {
 
     for (const node of nodes) {
         const cx = x(node.lane);
-        // 从上一行底部接进来的竖线
-        parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-
         const children = collectLineChildren(node, renderedDepths);
+
+        // 从上一行底部接进来的竖线；没有孩子时线就停在圆点，不再往下伸
+        parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
         if (!children.length) continue;
 
         // 圆点下方先走到行底，再在行底分到各孩子的车道
