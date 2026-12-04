@@ -1361,7 +1361,9 @@ function renderBranchRows() {
         rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths);
         const parts = [rail];
 
-        visibleNodes.forEach(node => {
+        // 这一行只要渲染出来，就给同深度的所有回答都显示圆点：
+        // 一条回答展开时，其它分支同位置的回答也一起露面；正文仍只给展开的那条
+        nodes.forEach(node => {
             const key = messageKey(node.id);
             const off = !model.pathSet.has(node.id);
             const dot = document.createElement('span');
