@@ -367,6 +367,13 @@ export function addCSSClass() {
             background-color: rgba(103, 112, 254, 0.16);
         }
 
+        /* 节点树开关：展开时保持品牌色，提示这一列已经打开 */
+        .dscf-msgnav-tools button.is-on {
+            opacity: 1;
+            color: var(--dscf-nav-active);
+            background-color: rgba(103, 112, 254, 0.16);
+        }
+
         /* 列 3 预览：固定一列 240 宽，行高与轨道逐行对齐；收起时整列透明且不接事件 */
         .dscf-msgnav-items {
             flex: 0 0 240px;
@@ -385,9 +392,24 @@ export function addCSSClass() {
             pointer-events: none;
         }
 
-        /* 列 1/2 节点轨：收起时只露这一条，展开后原位长成节点树 */
-        /* 轨道宽度由 JS 按分支车道数写内联 width：flex-basis 必须用 auto 跟着宽度走，
-           否则车道变宽时轨道仍只占 34px，圆点会压到预览列上 */
+        /* 列 2 完整节点树：默认不占位，顶栏按钮打开后才插在轨道与预览列之间 */
+        .dscf-msgnav-tree {
+            position: relative;
+            display: none;
+            flex: 0 0 auto;
+            width: 0;
+            padding: 6px 0;
+            box-sizing: border-box;
+            pointer-events: auto;
+        }
+
+        .dscf-msgnav.is-tree .dscf-msgnav-tree {
+            display: block;
+        }
+
+        /* 列 1 节点轨：常驻的当前路径，宽度总是 34px。
+           轨迹宽度由 JS 写内联 width：flex-basis 必须用 auto 跟着宽度走，
+           否则展开分支树时布局宽度对不上圆点位置 */
         .dscf-msgnav-track {
             position: relative;
             flex: 0 0 auto;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1850
+// @version      2026.12.04.1912
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -453,6 +453,13 @@
             background-color: rgba(103, 112, 254, 0.16);
         }
 
+        /* 节点树开关：展开时保持品牌色，提示这一列已经打开 */
+        .dscf-msgnav-tools button.is-on {
+            opacity: 1;
+            color: var(--dscf-nav-active);
+            background-color: rgba(103, 112, 254, 0.16);
+        }
+
         /* 列 3 预览：固定一列 240 宽，行高与轨道逐行对齐；收起时整列透明且不接事件 */
         .dscf-msgnav-items {
             flex: 0 0 240px;
@@ -471,9 +478,24 @@
             pointer-events: none;
         }
 
-        /* 列 1/2 节点轨：收起时只露这一条，展开后原位长成节点树 */
-        /* 轨道宽度由 JS 按分支车道数写内联 width：flex-basis 必须用 auto 跟着宽度走，
-           否则车道变宽时轨道仍只占 34px，圆点会压到预览列上 */
+        /* 列 2 完整节点树：默认不占位，顶栏按钮打开后才插在轨道与预览列之间 */
+        .dscf-msgnav-tree {
+            position: relative;
+            display: none;
+            flex: 0 0 auto;
+            width: 0;
+            padding: 6px 0;
+            box-sizing: border-box;
+            pointer-events: auto;
+        }
+
+        .dscf-msgnav.is-tree .dscf-msgnav-tree {
+            display: block;
+        }
+
+        /* 列 1 节点轨：常驻的当前路径，宽度总是 34px。
+           轨迹宽度由 JS 写内联 width：flex-basis 必须用 auto 跟着宽度走，
+           否则展开分支树时布局宽度对不上圆点位置 */
         .dscf-msgnav-track {
             position: relative;
             flex: 0 0 auto;
@@ -2426,7 +2448,9 @@
 		bar: null,
 		body: null,
 		track: null,
-		trackDots: new Map(),
+		tree: null,
+		treeOpen: false,
+		treeBtn: null,
 		branch: null,
 		branchChatId: null,
 		branchLoading: null,
@@ -2809,7 +2833,8 @@
 		grip.innerHTML = GRIP_ICON;
 		const tools = document.createElement("div");
 		tools.className = "dscf-msgnav-tools";
-		tools.append(createBarButton("dscf-msgnav-tool", TO_TOP_ICON, "跳到顶部", () => jumpToEdge("top")), createBarButton("dscf-msgnav-tool", TO_BOTTOM_ICON, "跳到底部", () => jumpToEdge("bottom")), createBarButton("dscf-msgnav-close", CLOSE_ICON, "临时隐藏（刷新后恢复）", () => {
+		const treeBtn = createBarButton("dscf-msgnav-tool dscf-msgnav-treebtn", TREE_ICON, "展开节点树", toggleTree);
+		tools.append(treeBtn, createBarButton("dscf-msgnav-tool", TO_TOP_ICON, "跳到顶部", () => jumpToEdge("top")), createBarButton("dscf-msgnav-tool", TO_BOTTOM_ICON, "跳到底部", () => jumpToEdge("bottom")), createBarButton("dscf-msgnav-close", CLOSE_ICON, "临时隐藏（刷新后恢复）", () => {
 			state.dismissed = true;
 			syncVisibility();
 		}));
@@ -2819,9 +2844,11 @@
 		items.className = "dscf-msgnav-items";
 		const body = document.createElement("div");
 		body.className = "dscf-msgnav-body";
+		const tree = document.createElement("div");
+		tree.className = "dscf-msgnav-tree";
 		const track = document.createElement("div");
 		track.className = "dscf-msgnav-track";
-		body.append(items, track);
+		body.append(items, tree, track);
 		const preview = document.createElement("div");
 		preview.className = "dscf-msgnav-preview";
 		preview.addEventListener("pointerenter", () => clearTimeout(state.previewTimer));
@@ -2878,18 +2905,43 @@
 		state.bar = bar;
 		state.body = body;
 		state.track = track;
+		state.tree = tree;
+		state.treeBtn = treeBtn;
 	}
 	function openNav() {
 		if (!state.root || state.root.classList.contains("is-open")) return;
 		hidePreview();
 		state.root.classList.add("is-open");
 		renderTrack();
+		renderTree();
 		revealActiveRow();
 	}
 	function closeNav() {
 		if (!state.root || !state.root.classList.contains("is-open")) return;
 		state.root.classList.remove("is-open");
+		state.treeOpen = false;
+		state.root.classList.remove("is-tree");
+		renderTree();
 		renderTrack();
+		syncTreeButton();
+	}
+	function toggleTree() {
+		if (!state.root) return;
+		if (!state.root.classList.contains("is-open")) openNav();
+		state.treeOpen = !state.treeOpen;
+		state.root.classList.toggle("is-tree", state.treeOpen);
+		renderTree();
+		syncTreeButton();
+		keepNavInView();
+	}
+	function syncTreeButton() {
+		if (!state.treeBtn) return;
+		const open = state.treeOpen;
+		const label = open ? "收起节点树" : "展开节点树";
+		state.treeBtn.classList.toggle("is-on", open);
+		state.treeBtn.title = label;
+		state.treeBtn.setAttribute("aria-label", label);
+		state.treeBtn.setAttribute("aria-pressed", String(open));
 	}
 	function showPreview(hit) {
 		const row = hit.closest?.(".dscf-msgnav-trackrow") || hit.closest?.(".dscf-msgnav-item");
@@ -2909,11 +2961,13 @@
 		const clear = (root) => root?.querySelectorAll(".is-hover").forEach((row) => row.classList.remove("is-hover"));
 		clear(state.list);
 		clear(state.track);
+		clear(state.tree);
 		if (!on) return;
 		const mark = (root) => root?.querySelectorAll("[data-track-key]").forEach((row) => {
 			if (row.dataset.trackKey === key) row.classList.add("is-hover");
 		});
 		mark(state.track);
+		mark(state.tree);
 		mark(state.list);
 	}
 	function scheduleHidePreview() {
@@ -2936,6 +2990,7 @@
 	}
 	var QUESTION_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.1\" r=\".75\" fill=\"currentColor\"/></svg>";
 	var ANSWER_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3.1 3.2h9.8a1.2 1.2 0 0 1 1.2 1.2v5.1a1.2 1.2 0 0 1-1.2 1.2H7.6L4.6 13.2v-2.5H3.1a1.2 1.2 0 0 1-1.2-1.2V4.4a1.2 1.2 0 0 1 1.2-1.2Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><path d=\"M4.8 6h6.4M4.8 8.1h4.3\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/></svg>";
+	var TREE_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"11\" cy=\"6.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><circle cx=\"11\" cy=\"11.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/></svg>";
 	var CLOSE_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>";
 	var GRIP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"currentColor\"><circle cx=\"6\" cy=\"4.5\" r=\"1\"/><circle cx=\"10\" cy=\"4.5\" r=\"1\"/><circle cx=\"6\" cy=\"8\" r=\"1\"/><circle cx=\"10\" cy=\"8\" r=\"1\"/><circle cx=\"6\" cy=\"11.5\" r=\"1\"/><circle cx=\"10\" cy=\"11.5\" r=\"1\"/></g></svg>";
 	var TO_TOP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
@@ -3137,25 +3192,27 @@
 		return new Set(ancestorPath(model.nodes, id).map((item) => item.id));
 	}
 	function syncPathLines(highlight, activeId) {
-		const scope = state.track;
-		if (!scope || !highlight) return;
-		scope.querySelectorAll("[data-path-in]").forEach((line) => {
-			line.classList.toggle("is-path", highlight.has(line.dataset.pathIn));
-		});
-		scope.querySelectorAll("[data-path-down]").forEach((line) => {
-			line.classList.toggle("is-path", highlight.has(line.dataset.pathDown) && line.dataset.pathDown !== activeId);
-		});
-		new Set(Array.from(scope.querySelectorAll("[data-fork-owner]")).map((line) => line.dataset.forkOwner)).forEach((owner) => {
-			const segments = Array.from(scope.querySelectorAll(`[data-fork-owner="${owner}"]`));
-			const pathSegment = segments.find((segment) => highlight.has(segment.dataset.forkChild));
-			const pathLane = pathSegment ? Number(pathSegment.dataset.forkEnd) : null;
-			segments.forEach((segment) => {
-				segment.classList.toggle("is-path", pathLane != null && Number(segment.dataset.forkEnd) <= pathLane);
+		if (!highlight) return;
+		[state.track, state.tree].forEach((scope) => {
+			if (!scope) return;
+			scope.querySelectorAll("[data-path-in]").forEach((line) => {
+				line.classList.toggle("is-path", highlight.has(line.dataset.pathIn));
 			});
-		});
-		const anyRootOnPath = (state.branch?.rootsOrdered || []).some((root) => highlight.has(root.id));
-		scope.querySelectorAll("[data-path-root-shared]").forEach((line) => {
-			line.classList.toggle("is-path", anyRootOnPath);
+			scope.querySelectorAll("[data-path-down]").forEach((line) => {
+				line.classList.toggle("is-path", highlight.has(line.dataset.pathDown) && line.dataset.pathDown !== activeId);
+			});
+			new Set(Array.from(scope.querySelectorAll("[data-fork-owner]")).map((line) => line.dataset.forkOwner)).forEach((owner) => {
+				const segments = Array.from(scope.querySelectorAll(`[data-fork-owner="${owner}"]`));
+				const pathSegment = segments.find((segment) => highlight.has(segment.dataset.forkChild));
+				const pathLane = pathSegment ? Number(pathSegment.dataset.forkEnd) : null;
+				segments.forEach((segment) => {
+					segment.classList.toggle("is-path", pathLane != null && Number(segment.dataset.forkEnd) <= pathLane);
+				});
+			});
+			const anyRootOnPath = (state.branch?.rootsOrdered || []).some((root) => highlight.has(root.id));
+			scope.querySelectorAll("[data-path-root-shared]").forEach((line) => {
+				line.classList.toggle("is-path", anyRootOnPath);
+			});
 		});
 	}
 	function collectLineChildren(node, renderedDepths) {
@@ -3261,6 +3318,7 @@
 		state.groupsByKey = new Map();
 		state.root.classList.add("is-branch");
 		renderTrack();
+		renderTree();
 		requestAnimationFrame(revealActiveRow);
 	}
 	function revealActiveRow() {
@@ -3557,6 +3615,7 @@
 		state.groups = nextGroups;
 		state.groupsByKey = nextGroupsByKey;
 		renderTrack();
+		renderTree();
 	}
 	function makeTrackRow(key, text, options = {}) {
 		const row = document.createElement("div");
@@ -3583,32 +3642,29 @@
 	function renderTrack() {
 		ensureDom();
 		if (state.branch?.hasTree) {
-			renderBranchTrack();
+			renderBranchRail();
 			return;
 		}
 		if (!state.track) return;
 		state.root.classList.remove("is-branch");
 		state.track.style.width = "";
 		const rows = [];
-		const dots = new Map();
 		const questionRows = [];
 		state.entries.forEach((entry) => {
-			const { row, dot } = makeTrackRow(entry.key, entry.text, {
+			const question = makeTrackRow(entry.key, entry.text, {
 				user: true,
 				active: entry.key === state.activeKey,
 				onClick: () => jumpTo(entry)
 			});
-			rows.push(row);
-			questionRows.push(row);
-			dots.set(entry.key, dot);
+			rows.push(question.row);
+			questionRows.push(question.row);
 			entry.replies.forEach((reply) => {
-				const built = makeTrackRow(reply.key, reply.text, {
+				const answer = makeTrackRow(reply.key, reply.text, {
 					sub: true,
 					active: reply.key === state.activeKey,
 					onClick: () => openReply(reply)
 				});
-				rows.push(built.row);
-				dots.set(reply.key, built.dot);
+				rows.push(answer.row);
 			});
 		});
 		if (rows.length) {
@@ -3617,113 +3673,152 @@
 			questionRows[questionRows.length - 1]?.classList.add("is-track-last-closed");
 		}
 		state.track.replaceChildren(...rows);
-		state.trackDots = dots;
 		syncTrackActive();
 	}
-	function renderBranchTrack() {
+	function makeBranchDot(node, x, active, off) {
+		const dot = document.createElement("span");
+		dot.className = "dscf-msgnav-trackdot is-branch" + (node.role === "USER" ? " is-user" : "") + (off ? " is-off" : "") + (active ? " is-active" : "");
+		dot.dataset.key = messageKey(node.id);
+		dot.dataset.messageId = node.id;
+		dot.dataset.preview = node.text || "";
+		dot.title = node.text || "";
+		dot.style.left = `${x}px`;
+		dot.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openNav();
+			if (off) switchToBranch(node);
+			else jumpToBranchNode(node);
+		});
+		return dot;
+	}
+	function renderBranchRail() {
 		const model = state.branch;
 		if (!state.track || !model) return;
-		const open = state.root.classList.contains("is-open");
-		const left = state.root.classList.contains("is-left");
-		const laneCount = open ? model.laneCount : 1;
-		const width = Math.max(34, laneCount * BRANCH_LANE);
-		const xAt = (lane) => left ? lane * BRANCH_LANE + BRANCH_LANE / 2 : width - (lane * BRANCH_LANE + BRANCH_LANE / 2);
-		state.track.style.width = `${width}px`;
-		state.trackDots = new Map();
+		state.track.style.width = "34px";
 		const rows = [];
-		const buildDot = (node, x, active, off) => {
-			const dot = document.createElement("span");
-			dot.className = "dscf-msgnav-trackdot is-branch" + (node.role === "USER" ? " is-user" : "") + (off ? " is-off" : "") + (active ? " is-active" : "");
-			dot.dataset.key = messageKey(node.id);
-			dot.dataset.messageId = node.id;
-			dot.dataset.preview = node.text || "";
-			dot.title = node.text || "";
-			dot.style.left = `${x}px`;
-			dot.addEventListener("click", (event) => {
-				event.stopPropagation();
-				openNav();
-				if (off) switchToBranch(node);
-				else jumpToBranchNode(node);
-			});
-			state.trackDots.set(messageKey(node.id), dot);
-			return dot;
-		};
-		if (!open) {
-			const rootRow = document.createElement("div");
-			rootRow.className = "dscf-msgnav-trackrow is-branch is-track-first";
-			rootRow.dataset.trackKey = ROOT_KEY;
-			const rootDot = document.createElement("span");
-			rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (state.activeKey === ROOT_KEY ? " is-active" : "");
-			rootDot.dataset.key = ROOT_KEY;
-			rootDot.dataset.preview = "会话开始";
-			rootDot.title = "回到会话顶部";
-			rootDot.addEventListener("click", (event) => {
-				event.stopPropagation();
-				openNav();
-				jumpToRoot();
-			});
-			rootRow.append(rootDot);
-			rows.push(rootRow);
-			state.trackDots.set(ROOT_KEY, rootDot);
-			const path = model.path || [];
-			path.forEach((node, index) => {
-				const key = messageKey(node.id);
-				const row = document.createElement("div");
-				row.className = "dscf-msgnav-trackrow is-branch";
-				row.dataset.trackKey = key;
-				if (index === path.length - 1) row.classList.add("is-track-last");
-				row.append(buildDot(node, width / 2, key === state.activeKey, false));
-				rows.push(row);
-			});
-			if (!path.length) rootRow.classList.add("is-track-last");
-		} else {
-			const highlight = selectedPathSet(model);
-			const activeId = activeBranchId();
-			const renderedDepths = new Set(model.rows.map((_, depth) => depth));
-			const rootRow = document.createElement("div");
-			rootRow.className = "dscf-msgnav-trackrow is-branch is-rootrow is-track-first";
-			rootRow.dataset.trackKey = ROOT_KEY;
-			rootRow.style.height = `${BRANCH_ROW_H}px`;
-			rootRow.innerHTML = branchRootLinesMarkup(model, highlight, width, xAt);
-			const rootDot = document.createElement("span");
-			rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (state.activeKey === ROOT_KEY ? " is-active" : "");
-			rootDot.dataset.key = ROOT_KEY;
-			rootDot.dataset.preview = "会话开始";
-			rootDot.title = "回到会话顶部";
-			rootDot.style.left = `${xAt(0)}px`;
-			rootDot.addEventListener("click", (event) => {
-				event.stopPropagation();
-				openNav();
-				jumpToRoot();
-			});
-			rootRow.append(rootDot);
-			state.trackDots.set(ROOT_KEY, rootDot);
-			rows.push(rootRow);
-			model.rows.forEach((nodes) => {
-				if (!nodes.length) return;
-				const primary = nodes.find((node) => model.pathSet.has(node.id)) || nodes[0];
-				const row = document.createElement("div");
-				row.className = "dscf-msgnav-trackrow is-branch";
-				row.dataset.trackKey = messageKey(primary.id);
-				row.style.height = `${BRANCH_ROW_H}px`;
-				row.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths, highlight, activeId, width, xAt);
-				nodes.forEach((node) => {
-					const key = messageKey(node.id);
-					row.append(buildDot(node, xAt(node.lane), key === state.activeKey, !highlight.has(node.id)));
-				});
-				rows.push(row);
-			});
-			rows[rows.length - 1]?.classList.add("is-track-last");
-		}
+		const rootRow = document.createElement("div");
+		rootRow.className = "dscf-msgnav-trackrow is-branch is-track-first";
+		rootRow.dataset.trackKey = ROOT_KEY;
+		const rootDot = document.createElement("span");
+		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (state.activeKey === ROOT_KEY ? " is-active" : "");
+		rootDot.dataset.key = ROOT_KEY;
+		rootDot.dataset.preview = "会话开始";
+		rootDot.title = "回到会话顶部";
+		rootDot.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openNav();
+			jumpToRoot();
+		});
+		rootRow.append(rootDot);
+		rows.push(rootRow);
+		const path = model.path || [];
+		path.forEach((node, index) => {
+			const key = messageKey(node.id);
+			const row = document.createElement("div");
+			row.className = "dscf-msgnav-trackrow is-branch";
+			row.dataset.trackKey = key;
+			if (index === path.length - 1) row.classList.add("is-track-last");
+			row.append(makeBranchDot(node, 17, key === state.activeKey, false));
+			rows.push(row);
+		});
+		if (!path.length) rootRow.classList.add("is-track-last");
 		state.track.replaceChildren(...rows);
+		syncTrackActive();
+	}
+	function renderTree() {
+		ensureDom();
+		if (!state.tree) return;
+		const show = state.treeOpen && state.root.classList.contains("is-open");
+		state.root.classList.toggle("is-tree", show);
+		if (!show) {
+			state.tree.style.width = "0px";
+			state.tree.replaceChildren();
+			return;
+		}
+		if (state.branch?.hasTree) renderBranchTree();
+		else renderLinearTree();
+	}
+	function renderLinearTree() {
+		const rows = [];
+		state.entries.forEach((entry) => {
+			const question = makeTrackRow(entry.key, entry.text, {
+				user: true,
+				active: entry.key === state.activeKey,
+				onClick: () => jumpTo(entry)
+			});
+			rows.push(question.row);
+			entry.replies.forEach((reply) => {
+				const answer = makeTrackRow(reply.key, reply.text, {
+					sub: true,
+					active: reply.key === state.activeKey,
+					onClick: () => openReply(reply)
+				});
+				rows.push(answer.row);
+			});
+		});
+		if (rows.length) {
+			rows[0].classList.add("is-track-first");
+			rows[rows.length - 1].classList.add("is-track-last");
+		}
+		state.tree.style.width = "34px";
+		state.tree.replaceChildren(...rows);
+		syncTrackActive();
+	}
+	function renderBranchTree() {
+		const model = state.branch;
+		if (!state.tree || !model) return;
+		const left = state.root.classList.contains("is-left");
+		const width = Math.max(34, model.laneCount * BRANCH_LANE);
+		const xAt = (lane) => left ? lane * BRANCH_LANE + BRANCH_LANE / 2 : width - (lane * BRANCH_LANE + BRANCH_LANE / 2);
+		const highlight = selectedPathSet(model);
+		const activeId = activeBranchId();
+		const renderedDepths = new Set(model.rows.map((_, depth) => depth));
+		const rows = [];
+		const rootRow = document.createElement("div");
+		rootRow.className = "dscf-msgnav-trackrow is-branch is-rootrow is-track-first";
+		rootRow.dataset.trackKey = ROOT_KEY;
+		rootRow.style.height = `${BRANCH_ROW_H}px`;
+		rootRow.innerHTML = branchRootLinesMarkup(model, highlight, width, xAt);
+		const rootDot = document.createElement("span");
+		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (state.activeKey === ROOT_KEY ? " is-active" : "");
+		rootDot.dataset.key = ROOT_KEY;
+		rootDot.dataset.preview = "会话开始";
+		rootDot.title = "回到会话顶部";
+		rootDot.style.left = `${xAt(0)}px`;
+		rootDot.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openNav();
+			jumpToRoot();
+		});
+		rootRow.append(rootDot);
+		rows.push(rootRow);
+		model.rows.forEach((nodes) => {
+			if (!nodes.length) return;
+			const primary = nodes.find((node) => model.pathSet.has(node.id)) || nodes[0];
+			const row = document.createElement("div");
+			row.className = "dscf-msgnav-trackrow is-branch";
+			row.dataset.trackKey = messageKey(primary.id);
+			row.style.height = `${BRANCH_ROW_H}px`;
+			row.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths, highlight, activeId, width, xAt);
+			nodes.forEach((node) => {
+				const key = messageKey(node.id);
+				row.append(makeBranchDot(node, xAt(node.lane), key === state.activeKey, !highlight.has(node.id)));
+			});
+			rows.push(row);
+		});
+		rows[rows.length - 1]?.classList.add("is-track-last");
+		state.tree.style.width = `${width}px`;
+		state.tree.replaceChildren(...rows);
 		syncTrackActive();
 	}
 	function syncTrackActive() {
 		if (!state.track) return;
 		const highlight = state.branch?.hasTree ? selectedPathSet(state.branch) : null;
-		state.track.querySelectorAll(".dscf-msgnav-trackdot").forEach((dot) => {
-			dot.classList.toggle("is-active", dot.dataset.key === state.activeKey);
-			if (highlight && dot.dataset.messageId) dot.classList.toggle("is-off", !highlight.has(dot.dataset.messageId));
+		[state.track, state.tree].forEach((scope) => {
+			scope?.querySelectorAll(".dscf-msgnav-trackdot").forEach((dot) => {
+				dot.classList.toggle("is-active", dot.dataset.key === state.activeKey);
+				if (highlight && dot.dataset.messageId) dot.classList.toggle("is-off", !highlight.has(dot.dataset.messageId));
+			});
 		});
 	}
 	function fillItemRow(row, entry) {
@@ -3786,11 +3881,12 @@
 			const item = state.itemsByKey.get(messageKey(id));
 			if (!item || !item.el || !item.el.isConnected) return;
 			setRowText(row.querySelector(".dscf-msgnav-text"), item.text, "（无正文）");
-			const dot = state.trackDots.get(messageKey(id));
-			if (dot) {
-				dot.dataset.preview = item.text || "";
-				dot.title = item.text || "";
-			}
+			[state.track, state.tree].forEach((scope) => {
+				scope?.querySelectorAll(`.dscf-msgnav-trackdot[data-message-id="${id}"]`).forEach((dot) => {
+					dot.dataset.preview = item.text || "";
+					dot.title = item.text || "";
+				});
+			});
 		});
 	}
 	function syncEntryTexts() {
@@ -3832,7 +3928,10 @@
 		if (state.entries.length >= MIN_ENTRIES) state.shown = true;
 		const visible = !state.dismissed && state.shown;
 		if (!visible) {
-			state.root.classList.remove("is-open");
+			state.root.classList.remove("is-open", "is-tree");
+			state.treeOpen = false;
+			syncTreeButton();
+			renderTree();
 			renderTrack();
 			hidePreview();
 		}
@@ -3892,7 +3991,10 @@
 		if (!root || !card) return;
 		const wasLeft = root.classList.contains("is-left");
 		root.classList.toggle("is-left", side === "left");
-		if (wasLeft !== (side === "left") && state.branch?.hasTree) renderTrack();
+		if (wasLeft !== (side === "left") && state.branch?.hasTree) {
+			renderTrack();
+			renderTree();
+		}
 		root.style.transform = "none";
 		root.style.right = "auto";
 		root.style.left = side === "left" ? `${cardLeft}px` : `${cardLeft + card.offsetWidth - root.offsetWidth}px`;
@@ -3904,7 +4006,10 @@
 		const left = side === "left";
 		const wasLeft = root.classList.contains("is-left");
 		root.classList.toggle("is-left", left);
-		if (wasLeft !== left && state.branch?.hasTree) renderTrack();
+		if (wasLeft !== left && state.branch?.hasTree) {
+			renderTrack();
+			renderTree();
+		}
 		root.style.top = `${top}px`;
 		root.style.transform = "none";
 		root.style.left = left ? `${navLeftSnap()}px` : "auto";
@@ -4018,7 +4123,7 @@
 		state.groups = [];
 		state.groupsByKey = new Map();
 		state.track?.replaceChildren();
-		state.trackDots = new Map();
+		state.tree?.replaceChildren();
 		syncVisibility();
 	}
 	function resetDiscovery() {
@@ -4156,7 +4261,9 @@
 		state.bar = null;
 		state.body = null;
 		state.track = null;
-		state.trackDots = new Map();
+		state.tree = null;
+		state.treeOpen = false;
+		state.treeBtn = null;
 		state.rows = [];
 		state.rowsByKey = new Map();
 		state.groups = [];

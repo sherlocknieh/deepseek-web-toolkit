@@ -12,8 +12,8 @@
 - 本地切换分支不会更新服务端 `current_message_id`：切换后用原始 DOM 的 `[data-virtual-list-item-key]` 回溯实际选中的后续路径（不能按可见矩形过滤，虚拟列表可能还没量尺寸），写回本地 `selected`；重新拉树时旧选择优先保留，只有服务端路径是在本地路径之后继续追加（发了新消息）才采用服务端路径。
 
 ## 面板与布局
-- 三列：列 3 预览固定 240px 正文列，列 2 轨道宽度 = max(34px, 车道数 × 14px)。收起时轨道收成 34px，只画当前路径；展开后轨道在原位加宽成完整车道图，卡片向屏幕内侧生长，最高 62vh。
-- 轨道里的圆点从贴边的一侧向外排：右吸附时 lane 0 靠右，左吸附时 lane 0 靠左（`renderBranchTrack` 的 `xAt`），跨边时重画轨道。预览列与轨道同处 `.dscf-msgnav-body` 滚动容器，行高同为 34px。
+- 三列：列 1 轨道固定 34px 只画当前路径；列 3 预览固定 240px 正文列；列 2 节点树默认收起，顶栏分支按钮打开后宽度 = max(34px, 车道数 × 14px)，卡片向屏幕内侧生长，最高 62vh。
+- 节点树里的圆点从贴边的一侧向外排：右吸附时 lane 0 靠右，左吸附时 lane 0 靠左（`renderBranchTree` 的 `xAt`），跨边时重画轨道和节点树。预览列、节点树与轨道同处 `.dscf-msgnav-body` 滚动容器，行高同为 34px。
 - 顶部有虚拟根节点「会话开始」：一颗圆点收拢所有首条提问，先竖直到根行底部，再横向折线分到各根车道；点击圆点或文字回到会话顶部，高亮只留在根节点，不把第一条提问一起点亮（`jumpToRoot`，滚动锁定到用户自己动手为止）。
 - 横轴是分支车道，纵轴是消息深度；同一分叉点的兄弟版本把圆点并排到同一行的不同车道，预览列每行只显示一条正文（优先当前路径，当前路径已结束时退回该行第一条）。
 - 车道按**子树分块**：每棵子树占一段连续列，第一个孩子接父列，其余孩子依次排在前一个兄弟的整棵子树之后。块与块不重叠，所以父节点到孩子的连线不会跨过别的分支。
@@ -36,7 +36,7 @@
 - 点击当前路径上的正文或圆点：跳转到对应消息；点击其他分支的圆点：切换分支。
 - 切换分支时沿目标祖先链逐段找分叉，操作原生版本切换器（行内 `n / m` 文本两侧的 `role=button`，不依赖混淆 class），每次只切一段并等待重渲染，直到目标进入当前路径，再跳过去。
 - 切到较长分支时站点会把滚动停在分支末端，目标行可能没挂载：`ensureNodeRow` 在轮询期间持续按消息表比例重摆滚动位置；已经切到目标时不要求目标行当场出现，交给外层按 DOM 继续下一段分叉。
-- 收起成节点轨时车道与分支圆点一起收起，只留贴边竖轨与当前路径节点圆点；悬停圆点看单条预览，点击圆点/预览跳转并展开完整图。展开后预览列和车道树同时出现，滚动两列共用同一个容器。
+- 收起成节点轨时只留贴边竖轨与当前路径节点圆点；悬停圆点看单条预览，点击圆点/预览跳转并展开预览列。完整车道树由顶栏分支按钮按需展开，展开后夹在轨道与预览列之间，三列共用同一个滚动容器。
 
 ## 刷新与兜底
 - 切会话时整份树重置；同一会话内，DOM 出现比树里更大的消息 id（新消息 / 重新生成）时隔一会儿补拉，最多重试 5 次。
@@ -46,4 +46,4 @@
 ## 维护要点
 - 选择器只依赖 `data-virtual-list-item-key`、`history_messages` 的字段和原生切换器的 `n / m` 文本结构，不依赖混淆 class。
 - 车道分块、路径高亮、连线对齐三条硬约束见 [关键不变量](../README-dev.md#关键不变量)。
-- 关键函数：`buildBranchModel` / `buildBranchRows` / `branchLinesMarkup` / `renderBranchRows` / `renderBranchTrack` / `fillBranchCell` / `switchToBranch` / `ensureNodeRow` / `syncSelectionFromDom` / `syncPathLines` / `selectedPathSet` / `collectLineChildren`。
+- 关键函数：`buildBranchModel` / `buildBranchRows` / `branchLinesMarkup` / `renderBranchRows` / `renderBranchRail` / `renderBranchTree` / `renderTree` / `fillBranchCell` / `switchToBranch` / `ensureNodeRow` / `syncSelectionFromDom` / `syncPathLines` / `selectedPathSet` / `collectLineChildren`。
