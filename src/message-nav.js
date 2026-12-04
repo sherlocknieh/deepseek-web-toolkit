@@ -744,7 +744,7 @@ function entryOfReply(key) {
 function setActive(key) {
     // 分支图里回答默认折叠；即使当前条目没变（例如普通导航先算出了答案、随后
     // 分支图才建好），也要补一次展开，不能因为提前 return 让当前回答留在折叠里
-    if (state.branch?.hasBranches && key) {
+    if (state.branch?.hasTree && key) {
         const id = key.startsWith('k:data-virtual-list-item-key:')
             ? key.slice('k:data-virtual-list-item-key:'.length)
             : null;
@@ -759,7 +759,7 @@ function setActive(key) {
     state.activeKey = key;
 
     // 高亮改成「选中节点到根」的路径：选中项之后、同一条分支上的节点恢复普通样式
-    if (state.branch?.hasBranches) {
+    if (state.branch?.hasTree) {
         const highlight = selectedPathSet(state.branch);
         state.rows.forEach(row => {
             const id = row.dataset.messageId;
@@ -1108,8 +1108,9 @@ function buildBranchModel(chatId, data, previous) {
         nodes,
         roots,
         orderIndex,
-        // 没分叉的普通会话继续用原来的问答列表；只有真的出现兄弟版本才切到分支图
-        hasBranches: roots.length > 1 || Array.from(nodes.values()).some(node => node.children.length > 1),
+        // 树里有消息就切节点视图；线性会话用单车道，分叉会话再展开多车道。
+        // 接口失败或空会话没有树，继续用普通问答列表兜底（docs/features/branch-graph.md「目标与边界」）
+        hasTree: nodes.size > 0,
         selected: new Map(),
         selectedRoot: null,
         currentId: null,
@@ -1538,7 +1539,7 @@ function revealActiveRow() {
     if (!state.activeKey) return;
     // 分支图展开时把当前消息放到面板中间，而不是贴着下沿——下沿可能被输入框盖住；
     // 普通问答列表仍按最近可见位置滚，保持原有手感
-    const block = state.branch?.hasBranches ? 'center' : 'nearest';
+    const block = state.branch?.hasTree ? 'center' : 'nearest';
     state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 }
 
@@ -1550,7 +1551,7 @@ function setBranchExpanded(questionId, expanded) {
     if (expanded) state.branchExpanded.add(questionId);
     else state.branchExpanded.delete(questionId);
 
-    if (state.branch?.hasBranches) renderItems();
+    if (state.branch?.hasTree) renderItems();
 }
 
 // 右侧单列正文格子：提问可展开/折叠回答；回答默认折叠，点它跳转或切换分支
@@ -1841,7 +1842,7 @@ function ensureBranchData() {
     if (!ADAPTER || !ADAPTER.branchHistory) return;
     const chatId = readChatId();
     if (!chatId) return;
-    if (state.root) state.root.classList.toggle('is-branch', !!(state.branch && state.branch.hasBranches));
+    if (state.root) state.root.classList.toggle('is-branch', !!(state.branch && state.branch.hasTree));
 
     if (state.branchChatId !== chatId) {
         resetBranch();
@@ -1884,7 +1885,7 @@ function ensureBranchData() {
 // 连续多条提问各占一行、各自折叠自己的回答
 function renderItems() {
     ensureDom();
-    if (state.branch?.hasBranches) {
+    if (state.branch?.hasTree) {
         renderBranchRows();
         return;
     }
@@ -2065,7 +2066,7 @@ function syncBranchTexts() {
 
 // 回答流式输出时正文一直在变，签名不变就只把最新文字写回现有行，避免整列重画打断操作
 function syncEntryTexts() {
-    if (state.branch?.hasBranches) {
+    if (state.branch?.hasTree) {
         syncBranchTexts();
         return;
     }
@@ -2240,7 +2241,7 @@ function resyncNavSide() {
 function rescaleNavPosition() {
     if (!state.position || !state.root || state.drag || state.flyTimer) return;
     // 分支图的面板宽度跟车道数与视口有关，窗口变化后重算列宽再摆位置
-    if (state.branch?.hasBranches) renderItems();
+    if (state.branch?.hasTree) renderItems();
     applyNavPosition(state.position);
 }
 

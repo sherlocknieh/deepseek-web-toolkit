@@ -2,13 +2,13 @@
 
 ## 目标与边界
 - 只处理 DeepSeek 会话页；编辑提问、重新生成会产生兄弟版本，但 DOM 只渲染当前分支，所以分支图必须另取完整消息树。
-- 只有树里真的存在分叉（多个根或任一节点有多个孩子）才切到分支图；线性会话继续用原来的提问/回答列表。
+- 只要成功拉到消息树就显示节点视图；线性会话用单车道，只有树里真的存在分叉（多个根或任一节点有多个孩子）才展开多车道并出现横向分叉线。拉不到树时退回原来的提问/回答列表。
 - 分支图只负责看结构和跳转：圆点表示分叉位置，右侧始终一列正文，不把正文也铺成多列。
 
 ## 数据与身份
 - `src/api.js` 的 `fetchHistoryMessages` 读取 `GET /api/v0/chat/history_messages?chat_session_id=<id>`；`chat_messages` 用 `message_id` / `parent_id` 连树，`chat_session.current_message_id` 是服务端当前末端。
 - **`data-virtual-list-item-key` 的值就是消息 id**，树的节点、当前路径、跳转、展开、分支切换全部用这个 id 对齐，不按正文猜。
-- `buildBranchModel` 生成 `nodes` / `roots` / `selected` / `selectedRoot` / `path` / `pathSet` / `rows` / `laneCount` / `hasBranches`；节点顺序按 `inserted_at`，再按消息 id（和原生版本切换的左右顺序一致）。
+- `buildBranchModel` 生成 `nodes` / `roots` / `selected` / `selectedRoot` / `path` / `pathSet` / `rows` / `laneCount` / `hasTree`；`hasTree` 只要求树里有消息，线性会话也为真，用来决定是否切到节点视图；节点顺序按 `inserted_at`，再按消息 id（和原生版本切换的左右顺序一致）。
 - 本地切换分支不会更新服务端 `current_message_id`：切换后用原始 DOM 的 `[data-virtual-list-item-key]` 回溯实际选中的后续路径（不能按可见矩形过滤，虚拟列表可能还没量尺寸），写回本地 `selected`；重新拉树时旧选择优先保留，只有服务端路径是在本地路径之后继续追加（发了新消息）才采用服务端路径。
 
 ## 面板与布局
@@ -47,7 +47,7 @@
 
 ## 刷新与兜底
 - 切会话时整份树重置；同一会话内，DOM 出现比树里更大的消息 id（新消息 / 重新生成）时隔一会儿补拉，最多重试 5 次。
-- 接口失败、空会话或消息树没有分叉时静默退回纯 DOM 导航，并记录已试过的进度，避免每轮刷新重复请求。
+- 接口失败或空会话（没有消息树）时静默退回纯 DOM 导航，并记录已试过的进度，避免每轮刷新重复请求。
 - 没有记录的选择就停在当前节点，不猜兄弟分支。
 
 ## 维护要点

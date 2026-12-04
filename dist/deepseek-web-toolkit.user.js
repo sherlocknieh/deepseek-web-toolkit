@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1712
+// @version      2026.12.04.1727
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2745,14 +2745,14 @@
 		return state.entries.find((entry) => entry.replies.some((reply) => reply.key === key)) || null;
 	}
 	function setActive(key) {
-		if (state.branch?.hasBranches && key) {
+		if (state.branch?.hasTree && key) {
 			const id = key.startsWith("k:data-virtual-list-item-key:") ? key.slice(29) : null;
 			const node = id && state.branch.nodes.get(id);
 			if (node && node.role === "ASSISTANT" && node.parentId != null && !state.branchExpanded.has(node.parentId)) setBranchExpanded(node.parentId, true);
 		}
 		if (state.activeKey === key) return;
 		state.activeKey = key;
-		if (state.branch?.hasBranches) {
+		if (state.branch?.hasTree) {
 			const highlight = selectedPathSet(state.branch);
 			state.rows.forEach((row) => {
 				const id = row.dataset.messageId;
@@ -2964,7 +2964,7 @@
 			nodes,
 			roots,
 			orderIndex,
-			hasBranches: roots.length > 1 || Array.from(nodes.values()).some((node) => node.children.length > 1),
+			hasTree: nodes.size > 0,
 			selected: new Map(),
 			selectedRoot: null,
 			currentId: null,
@@ -3241,14 +3241,14 @@
 	}
 	function revealActiveRow() {
 		if (!state.activeKey) return;
-		const block = state.branch?.hasBranches ? "center" : "nearest";
+		const block = state.branch?.hasTree ? "center" : "nearest";
 		state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 	}
 	function setBranchExpanded(questionId, expanded) {
 		if (expanded === state.branchExpanded.has(questionId)) return;
 		if (expanded) state.branchExpanded.add(questionId);
 		else state.branchExpanded.delete(questionId);
-		if (state.branch?.hasBranches) renderItems();
+		if (state.branch?.hasTree) renderItems();
 	}
 	function fillBranchCell(cell, node, model, highlightSet) {
 		const key = messageKey(node.id);
@@ -3457,7 +3457,7 @@
 		if (!ADAPTER || !ADAPTER.branchHistory) return;
 		const chatId = readChatId();
 		if (!chatId) return;
-		if (state.root) state.root.classList.toggle("is-branch", !!(state.branch && state.branch.hasBranches));
+		if (state.root) state.root.classList.toggle("is-branch", !!(state.branch && state.branch.hasTree));
 		if (state.branchChatId !== chatId) {
 			resetBranch();
 			state.branchChatId = chatId;
@@ -3488,7 +3488,7 @@
 	}
 	function renderItems() {
 		ensureDom();
-		if (state.branch?.hasBranches) {
+		if (state.branch?.hasTree) {
 			renderBranchRows();
 			return;
 		}
@@ -3625,7 +3625,7 @@
 		});
 	}
 	function syncEntryTexts() {
-		if (state.branch?.hasBranches) {
+		if (state.branch?.hasTree) {
 			syncBranchTexts();
 			return;
 		}
@@ -3752,7 +3752,7 @@
 	}
 	function rescaleNavPosition() {
 		if (!state.position || !state.root || state.drag || state.flyTimer) return;
-		if (state.branch?.hasBranches) renderItems();
+		if (state.branch?.hasTree) renderItems();
 		applyNavPosition(state.position);
 	}
 	function flyNavTo(side, cardLeft, cardTop) {
