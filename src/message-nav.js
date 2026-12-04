@@ -224,9 +224,6 @@ const state = {
     preview: null,
     previewTarget: null,
     previewTimer: null,
-    // 已点开的提问 key：回答子条目默认折叠，点击提问才展开；
-    // 滚动到某条回答时自动把它的提问加进来，重画后仍按它恢复展开态
-    expanded: new Set(),
     // 用户点了关闭图标：只隐藏本次页面的导航，刷新后重新识别即恢复
     dismissed: false,
     // 本会话是否已经展示过导航：站点重渲染时条目可能瞬间归零，已经出现过就常驻，
@@ -241,6 +238,12 @@ const state = {
     // 卡片外壳（含顶栏）与条目容器分开：定位与拖动都按卡片量，条目上方还压着 28px 顶栏
     card: null,
     bar: null,
+    // 三列结构：节点轨（列 1/2）常驻，条目预览（列 3）在其内侧展开。
+    // body 是两列的滚动容器，保证轨道圆点与预览逐行对齐
+    body: null,
+    track: null,
+    // 轨道圆点按 key 索引：高亮跟随滚动时只换 class，不重画整列
+    trackDots: new Map(),
     // [分支图]: 当前会话的完整消息树（含当前分支以外的兄弟版本）。
     // DOM 只渲染当前路径，树来自 history_messages，键就是 data-virtual-list-item-key
     branch: null,
@@ -250,8 +253,6 @@ const state = {
     branchRefetchId: 0,
     // 新消息还没被 history_messages 收录时最多补拉几次，避免流式期间无限请求
     branchRetry: 0,
-    // 分支图里已展开的回答所属提问 id；默认空，回答正文折叠，只留圆点
-    branchExpanded: new Set(),
     branchSwitching: false,
     // 接口失败 / 空会话时记下已经试过的会话与消息 id，避免每轮刷新都重拉；
     // 出现更新的消息（新会话第一条）后自动再试
@@ -402,12 +403,9 @@ function mergePass(blocks) {
     const freshByKey = new Map(fresh.map(item => [item.key, item]));
     const items = pruneMissing(order, freshByKey);
 
-    // 被删掉的提问不再占位：展开态和失效的当前条目一起清掉，
+    // 被删掉的条目不再占位：失效的当前条目先清掉，
     // 本轮末尾的 updateActive 会按滚动位置重新选一条
     const keptKeys = new Set(items.map(item => item.key));
-    state.expanded.forEach(key => {
-        if (!keptKeys.has(key)) state.expanded.delete(key);
-    });
     if (state.activeKey && !keptKeys.has(state.activeKey)) state.activeKey = null;
 
     state.items = items;
@@ -754,26 +752,12 @@ function updateActive() {
     setActive(key);
 }
 
-// 找到某条回答所属的提问：滚动到回答时用它自动展开分组
-function entryOfReply(key) {
-    return state.entries.find(entry => entry.replies.some(reply => reply.key === key)) || null;
-}
-
 function setActive(key) {
-    // 分支图里回答默认折叠；即使当前条目没变（例如普通导航先算出了答案、随后
-    // 分支图才建好），也要补一次展开，不能因为提前 return 让当前回答留在折叠里
-    if (state.branch?.hasTree && key) {
-        const id = key.startsWith('k:data-virtual-list-item-key:')
-            ? key.slice('k:data-virtual-list-item-key:'.length)
-            : null;
-        const node = id && state.branch.nodes.get(id);
-        if (node && node.role === 'ASSISTANT' && node.parentId != null
-            && !state.branchExpanded.has(node.parentId)) {
-            setBranchExpanded(node.parentId, true);
-        }
+    if (state.activeKey === key) {
+        // 普通导航先算出答案、随后分支图才建好时，轨道也要补一次高亮
+        syncTrackActive();
+        return;
     }
-
-    if (state.activeKey === key) return;
     state.activeKey = key;
 
     // 高亮改成「选中节点到根」的路径：选中项之后、同一条分支上的节点恢复普通样式
@@ -785,10 +769,6 @@ function setActive(key) {
         });
         syncPathLines(highlight, activeBranchId());
     }
-
-    // 当前读到的是回答：把它所在的提问自动展开，面板和横线都能看到这一条
-    const owner = entryOfReply(key);
-    if (owner) setEntryExpanded(owner.key, true);
 
     // 分支网格按行画右侧横线：行里任一格子当前，整行提示都亮
     state.list?.querySelectorAll('.dscf-msgnav-branchrow.is-active-row')
@@ -804,6 +784,8 @@ function setActive(key) {
             row.scrollIntoView({ block: 'nearest' });
         }
     });
+
+    syncTrackActive();
 }
 
 function ensureDom() {
@@ -844,6 +826,14 @@ function ensureDom() {
     const items = document.createElement('div');
     items.className = 'dscf-msgnav-items';
 
+    // [三列结构] 列 3 是预览文字，列 1/2 是右侧节点轨：收起时只露轨道，
+    // 展开后轨道原位长成完整节点树，预览列在它内侧出现，两列同处一个滚动容器里逐行对齐
+    const body = document.createElement('div');
+    body.className = 'dscf-msgnav-body';
+    const track = document.createElement('div');
+    track.className = 'dscf-msgnav-track';
+    body.append(items, track);
+
     // [悬停预览]: 收起态只显示指针所在那一条的正文；预览可点，点了跳到该条并展开面板
     const preview = document.createElement('div');
     preview.className = 'dscf-msgnav-preview';
@@ -856,7 +846,7 @@ function ensureDom() {
         target?.click();
     });
 
-    card.append(bar, items);
+    card.append(bar, body);
     root.append(card, preview);
     document.body.appendChild(root);
     state.preview = preview;
@@ -866,28 +856,42 @@ function ensureDom() {
         if (!root.classList.contains('is-open')) openNav();
     });
 
-    items.addEventListener('pointerover', event => {
-        if (!state.root || state.root.classList.contains('is-open')
-            || state.root.classList.contains('is-flying') || state.drag) return;
-        const hit = event.target.closest?.('.dscf-msgnav-indicator, .dscf-msgnav-branchhit');
-        if (hit) showPreview(hit);
-    });
-    items.addEventListener('pointerout', event => {
-        const hit = event.target.closest?.('.dscf-msgnav-indicator, .dscf-msgnav-branchhit');
+    // 收起态悬停轨道圆点：弹单条预览，并高亮预览列里对应的那一条
+    track.addEventListener('pointerover', event => {
+        if (!state.root || state.drag) return;
+        const hit = event.target.closest?.('.dscf-msgnav-trackdot');
         if (!hit) return;
+        highlightTrackRow(hit.dataset.key, true);
+        if (state.root.classList.contains('is-open') || state.root.classList.contains('is-flying')) return;
+        showPreview(hit);
+    });
+    track.addEventListener('pointerout', event => {
+        const hit = event.target.closest?.('.dscf-msgnav-trackdot');
+        if (!hit) return;
+        highlightTrackRow(hit.dataset.key, false);
         if (event.relatedTarget && state.preview?.contains(event.relatedTarget)) return;
         scheduleHidePreview();
+    });
+
+    // 预览列里的条目悬停时也点亮轨道上对应的圆点，两列互相提示
+    items.addEventListener('pointerover', event => {
+        const row = event.target.closest?.('.dscf-msgnav-item');
+        if (row?.dataset.key) highlightTrackRow(row.dataset.key, true);
+    });
+    items.addEventListener('pointerout', event => {
+        const row = event.target.closest?.('.dscf-msgnav-item');
+        if (row?.dataset.key) highlightTrackRow(row.dataset.key, false);
     });
 
     // 点面板外部收起；拖拽和点内部条目不收起。Escape 也能关
     state.onOutsidePointer = event => {
         if (!state.root || !state.root.classList.contains('is-open') || state.drag) return;
         if (navPointInside(event.clientX, event.clientY)) return;
-        state.root.classList.remove('is-open');
+        closeNav();
     };
     state.onNavKeydown = event => {
         if (event.key === 'Escape' && state.root?.classList.contains('is-open')) {
-            state.root.classList.remove('is-open');
+            closeNav();
         }
     };
     document.addEventListener('pointerdown', state.onOutsidePointer, true);
@@ -897,20 +901,33 @@ function ensureDom() {
     state.list = items;
     state.card = card;
     state.bar = bar;
+    state.body = body;
+    state.track = track;
 }
 
-// 点击节点轨才展开面板；打开后把当前条目滚进可见范围
+// 点击节点轨才展开面板；打开后把当前条目滚进可见范围。
+// 分支图的轨道在收起/展开两种形态列数不同，展开时要把轨道重画成完整树
 function openNav() {
-    if (!state.root) return;
+    if (!state.root || state.root.classList.contains('is-open')) return;
     hidePreview();
     state.root.classList.add('is-open');
+    renderTrack();
     revealActiveRow();
+}
+
+// 收起回到列 1：只留当前路径的节点轨，预览列与分支树一起退场
+function closeNav() {
+    if (!state.root || !state.root.classList.contains('is-open')) return;
+    state.root.classList.remove('is-open');
+    renderTrack();
 }
 
 // 收起态悬停：只把指针所在的一条正文放进预览气泡，不展开整块面板
 function showPreview(hit) {
-    const row = hit.closest?.('.dscf-msgnav-branchrow, .dscf-msgnav-item');
-    const text = row?.querySelector('.dscf-msgnav-text')?.textContent?.trim();
+    const row = hit.closest?.('.dscf-msgnav-trackrow')
+        || hit.closest?.('.dscf-msgnav-item');
+    const text = hit.dataset.preview
+        || row?.querySelector('.dscf-msgnav-text')?.textContent?.trim();
     if (!row || !text || !state.preview) return;
 
     clearTimeout(state.previewTimer);
@@ -922,6 +939,22 @@ function showPreview(hit) {
     const rowRect = row.getBoundingClientRect();
     const top = rowRect.top - rootRect.top + rowRect.height / 2;
     state.preview.style.top = `${top}px`;
+}
+
+// 两列联动：悬停轨道圆点时点亮预览列对应行，悬停预览行时点亮轨道圆点
+function highlightTrackRow(key, on) {
+    if (!key) return;
+    const clear = root => root?.querySelectorAll('.is-hover')
+        .forEach(row => row.classList.remove('is-hover'));
+    clear(state.list);
+    clear(state.track);
+    if (!on) return;
+    const mark = root => root?.querySelectorAll('[data-track-key]')
+        .forEach(row => {
+            if (row.dataset.trackKey === key) row.classList.add('is-hover');
+        });
+    mark(state.track);
+    mark(state.list);
 }
 
 function scheduleHidePreview() {
@@ -945,12 +978,6 @@ function navPointInside(x, y) {
     const card = state.card.getBoundingClientRect();
     return x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
 }
-
-// [导航展开标记]：提问行行首的折叠箭头，展开回答时转向下；内联 SVG 不依赖图标字体
-const CARET_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M6.2 3.6 10.6 8l-4.4 4.4" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
-    + '</svg>';
 
 // [问/答图标]：标题左侧标出角色，提问是圆圈问号、回答是气泡，不依赖图标字体
 const QUESTION_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
@@ -1005,34 +1032,11 @@ function createBarButton(className, icon, label, onClick) {
     return button;
 }
 
-// 提问行的无障碍文案：有没有回答、当前是否展开，决定点击后是跳转还是也收起
-function jumpLabel(entry, expanded) {
+// 提问行的无障碍文案：有回答时一并报出条数，回答行在预览列里直接显示
+function jumpLabel(entry) {
     const text = entry.text || '（无正文）';
     if (!entry.replies.length) return '跳到提问：' + text;
-    return (expanded
-        ? '收起回答并跳到提问：'
-        : '展开 ' + entry.replies.length + ' 条回答并跳到提问：') + text;
-}
-
-// 展开态按提问 key 记，点击提问切换；分组 class 与无障碍文案一起更新，不整列重画
-function setEntryExpanded(key, expanded) {
-    if (expanded) {
-        state.expanded.add(key);
-    } else {
-        state.expanded.delete(key);
-    }
-
-    const group = state.groupsByKey.get(key);
-    group?.classList.toggle('is-expanded', expanded);
-    // 展开后卡片变高，靠近视口下沿时把它拉回可视范围（不改用户拖拽的锚点比例）
-    if (expanded) keepNavInView();
-
-    const entry = state.entries.find(item => item.key === key);
-    const jump = state.rowsByKey.get(key)?.querySelector('.dscf-msgnav-jump');
-    if (entry && jump) {
-        jump.setAttribute('aria-label', jumpLabel(entry, expanded));
-        jump.setAttribute('aria-expanded', String(expanded));
-    }
+    return '跳到提问（' + entry.replies.length + ' 条回答）：' + text;
 }
 
 /* ---------------- [分支图] DeepSeek 完整消息树 ----------------
@@ -1243,9 +1247,8 @@ function buildBranchModel(chatId, data, previous) {
 // 同一分叉点的兄弟版本落在同一行、各占一列，不再一前一后错开；
 // 每棵子树占一段连续列，第一个孩子接父列，其余孩子紧挨着向右排。
 const BRANCH_ROW_H = 34;
-// 圆点车道窄，文字只占右侧一列：兄弟圆点并排，但正文不要跟着分成多列
+// 圆点车道窄：兄弟圆点在轨道列里并排，预览列始终是一列文字
 const BRANCH_LANE = 14;
-const BRANCH_TEXT = 240;
 
 // 车道按子树分块：每棵子树占一段连续列，第一个孩子接父列，其余孩子依次排在
 // 前面兄弟的整棵子树之后。块与块不重叠，父节点到孩子的连线不会跨过别的分支。
@@ -1311,22 +1314,23 @@ function selectedPathSet(model) {
 // 选中节点变化时同步路径连线：进入路径的线亮起，离开的恢复普通颜色。
 // 圆点和正文也在 setActive 里按同一份路径更新 is-off，不整列重画
 function syncPathLines(highlight, activeId) {
-    if (!state.list || !highlight) return;
+    const scope = state.track;
+    if (!scope || !highlight) return;
 
-    state.list.querySelectorAll('[data-path-in]').forEach(line => {
+    scope.querySelectorAll('[data-path-in]').forEach(line => {
         line.classList.toggle('is-path', highlight.has(line.dataset.pathIn));
     });
-    state.list.querySelectorAll('[data-path-down]').forEach(line => {
+    scope.querySelectorAll('[data-path-down]').forEach(line => {
         // 选中节点是路径终点，它下面的线不属于路径
         line.classList.toggle('is-path',
             highlight.has(line.dataset.pathDown) && line.dataset.pathDown !== activeId);
     });
     // 横向分叉是一段段相邻短线：找到该分叉上路径经过的那个孩子车道，
     // 只把从父车道到它的这些短段点亮，避免整段重复叠加
-    const owners = new Set(Array.from(state.list.querySelectorAll('[data-fork-owner]'))
+    const owners = new Set(Array.from(scope.querySelectorAll('[data-fork-owner]'))
         .map(line => line.dataset.forkOwner));
     owners.forEach(owner => {
-        const segments = Array.from(state.list.querySelectorAll(`[data-fork-owner="${owner}"]`));
+        const segments = Array.from(scope.querySelectorAll(`[data-fork-owner="${owner}"]`));
         const pathSegment = segments.find(segment => highlight.has(segment.dataset.forkChild));
         const pathLane = pathSegment ? Number(pathSegment.dataset.forkEnd) : null;
         segments.forEach(segment => {
@@ -1337,15 +1341,9 @@ function syncPathLines(highlight, activeId) {
 
     const roots = state.branch?.rootsOrdered || [];
     const anyRootOnPath = roots.some(root => highlight.has(root.id));
-    state.list.querySelectorAll('[data-path-root-shared]').forEach(line => {
+    scope.querySelectorAll('[data-path-root-shared]').forEach(line => {
         line.classList.toggle('is-path', anyRootOnPath);
     });
-}
-
-// 节点是否可见：提问始终可见，回答要所属提问展开后才出现
-function isBranchNodeVisible(node) {
-    return node.role === 'USER'
-        || (node.parentId != null && state.branchExpanded.has(node.parentId));
 }
 
 // 这一行里真正参与连线的孩子：这个深度只要会渲染，上面的圆点就会显示，
@@ -1365,12 +1363,11 @@ function collectLineChildren(node, renderedDepths) {
 // 一行里的分叉线：每个节点只从上边界竖直落到自己的圆点；需要分叉时在行底
 // 横向拉到各可见孩子的车道，再让下一行从顶部竖直接上。
 // 横向线都在父行底部，不会穿过同一行其他兄弟的圆点
-function branchLinesMarkup(nodes, model, height, renderedDepths, highlight, activeId) {
-    const width = model.laneCount * BRANCH_LANE;
+function branchLinesMarkup(nodes, model, height, renderedDepths, highlight, activeId, width, xAt) {
     // 圆点在行里的垂直中心（样式里 top:50%），线段端点必须落在同一个位置，
     // 否则没有孩子的末节点会被竖线穿过后在圆点下方露出一小截
     const dotY = height / 2;
-    const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
+    const x = xAt || (lane => lane * BRANCH_LANE + BRANCH_LANE / 2);
     const parts = [];
 
     for (const node of nodes) {
@@ -1416,11 +1413,10 @@ function branchLinesMarkup(nodes, model, height, renderedDepths, highlight, acti
 
 // 顶部虚拟根节点：一颗圆点收拢所有首条提问，向下分叉到各根车道；
 // 根节点默认动作是回到会话顶部
-function branchRootLinesMarkup(model, highlight) {
-    const width = model.laneCount * BRANCH_LANE;
+function branchRootLinesMarkup(model, highlight, width, xAt) {
     const height = BRANCH_ROW_H;
     const dotY = height / 2;
-    const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
+    const x = xAt || (lane => lane * BRANCH_LANE + BRANCH_LANE / 2);
     const start = x(0);
     const roots = model.rootsOrdered || [];
     // 根节点下方这一小截是所有根共用的主干：只要路径经过任意一个根，就该一起高亮，
@@ -1454,182 +1450,65 @@ function branchRootLinesMarkup(model, highlight) {
         + ` viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
 }
 
-// 分支模式下的重画：一行一个深度，同一分叉的兄弟版本只把**圆点**并排到各自车道；
-// 右侧始终只有一列正文，读当前路径（没有当前节点时退回这一行第一个分支）
+// 分支图的预览列（列 3）：一行一个深度，正文优先当前路径，当前路径结束时退回这一行第一条。
+// 兄弟版本的分支车道与圆点全部交给右侧轨道列，预览列只留可点的文字
 function renderBranchRows() {
     ensureDom();
     const model = state.branch;
     const highlightSet = selectedPathSet(model);
-    const activeId = activeBranchId();
-    const railWidth = model.laneCount * BRANCH_LANE;
-    const panelWidth = Math.max(300, railWidth + BRANCH_TEXT);
-
-    // 面板按车道数加宽；窄屏时由 CSS 的 max-width 夹住，条目区横向滚动
-    state.card.style.flex = `0 0 ${panelWidth}px`;
-    state.card.style.maxWidth = 'calc(100vw - 32px)';
-
     const rows = [];
     const rowsByKey = new Map();
 
-    // 顶部虚拟根节点：一颗圆点收拢所有首条提问；点它回到会话顶部并只高亮根节点
+    // 顶部虚拟根节点：点它回到会话顶部并只高亮根节点
     const rootRow = document.createElement('div');
     rootRow.className = 'dscf-msgnav-branchrow is-rootrow';
     rootRow.dataset.key = ROOT_KEY;
-    rootRow.style.width = `${panelWidth}px`;
     rootRow.style.height = `${BRANCH_ROW_H}px`;
-
-    const rootRail = document.createElement('div');
-    rootRail.className = 'dscf-msgnav-branchrail';
-    rootRail.style.width = `${railWidth}px`;
-    rootRail.innerHTML = branchRootLinesMarkup(model, highlightSet);
-
-    const rootDot = document.createElement('span');
-    rootDot.className = 'dscf-branchdot is-user is-rootdot';
-    rootDot.dataset.key = ROOT_KEY;
-    rootDot.style.left = `${BRANCH_LANE / 2}px`;
-    rootDot.title = '回到会话顶部';
-    rootDot.onclick = jumpToRoot;
-    rootRail.appendChild(rootDot);
-
-    const rootTextBox = document.createElement('div');
-    rootTextBox.className = 'dscf-msgnav-branchtext';
     const rootCell = document.createElement('div');
     rootCell.className = 'dscf-msgnav-item dscf-msgnav-branchcell is-root';
     rootCell.dataset.key = ROOT_KEY;
+    rootCell.dataset.trackKey = ROOT_KEY;
     const rootText = document.createElement('span');
     rootText.className = 'dscf-msgnav-text';
     rootText.textContent = '会话开始';
     rootCell.append(rootText);
     rootCell.title = '回到会话顶部';
     rootCell.onclick = jumpToRoot;
-    rootTextBox.appendChild(rootCell);
-
-    const rootHit = document.createElement('span');
-    rootHit.className = 'dscf-msgnav-branchhit';
-    rootHit.innerHTML = '<span class="dscf-msgnav-line"></span>';
-    rootHit.onclick = event => {
-        event.stopPropagation();
-        openNav();
-        jumpToRoot();
-    };
-
-    rootRow.append(rootRail, rootTextBox, rootHit);
-    rows.push(rootDot, rootCell);
+    rootRow.append(rootCell);
+    rows.push(rootCell);
     rowsByKey.set(ROOT_KEY, rootCell);
+    rootCell.classList.toggle('is-active', state.activeKey === ROOT_KEY);
 
-    // 重画时保留根节点的选中态；常态下只高亮根，不把第一条提问一起点亮
-    const rootActive = state.activeKey === ROOT_KEY;
-    rootRow.classList.toggle('is-active-row', rootActive);
-    rootDot.classList.toggle('is-active', rootActive);
-    rootCell.classList.toggle('is-active', rootActive);
-
-    // 整行回答都折叠时这一行不渲染；但同一深度只要有一条回答展开，这行就要保留，
-    // 其它折叠回答在本行里画穿行线（不画圆点），否则它们的上下分支会断连
-    const renderedDepths = new Set();
+    const rowEls = [rootRow];
     model.rows.forEach((nodes, depth) => {
-        if (nodes.some(isBranchNodeVisible)) renderedDepths.add(depth);
-    });
-
-    const rowEls = [];
-    let lastTrackRow = null;
-    model.rows.forEach((nodes, depth) => {
-        const visibleNodes = nodes.filter(isBranchNodeVisible);
-        if (!visibleNodes.length) return;
-
+        if (!nodes.length) return;
+        const primary = nodes.find(node => model.pathSet.has(node.id)) || nodes[0];
         const row = document.createElement('div');
         row.className = 'dscf-msgnav-branchrow';
         row.dataset.depth = depth;
         row.classList.toggle('is-active-row',
-            visibleNodes.some(node => messageKey(node.id) === state.activeKey));
-        row.style.width = `${panelWidth}px`;
+            nodes.some(node => messageKey(node.id) === state.activeKey));
         row.style.height = `${BRANCH_ROW_H}px`;
 
-        // 左侧窄车道：竖线画在 SVG 里，圆点用 HTML 铺在车道上，单独接点击。
-        // 连线用整行节点（含折叠回答的穿行线），圆点只给展开的节点
-        const rail = document.createElement('div');
-        rail.className = 'dscf-msgnav-branchrail';
-        rail.style.width = `${railWidth}px`;
-        rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths, highlightSet, activeId);
-        const parts = [rail];
-
-        // 这一行只要渲染出来，就给同深度的所有回答都显示圆点：
-        // 一条回答展开时，其它分支同位置的回答也一起露面；正文仍只给展开的那条
-        nodes.forEach(node => {
-            const key = messageKey(node.id);
-            const off = !highlightSet.has(node.id);
-            const dot = document.createElement('span');
-            dot.className = 'dscf-branchdot'
-                + (node.role === 'USER' ? ' is-user' : '')
-                + (off ? ' is-off' : '');
-            dot.classList.toggle('is-active', key === state.activeKey);
-            dot.dataset.key = key;
-            dot.dataset.messageId = node.id;
-            dot.style.left = `${node.lane * BRANCH_LANE + BRANCH_LANE / 2}px`;
-            dot.title = node.text || '';
-            dot.onclick = event => {
-                event.stopPropagation();
-                openNav();
-                if (off) {
-                    switchToBranch(node);
-                    return;
-                }
-                // 点当前路径上的提问圆点：切换回答折叠，再跳到提问
-                if (node.role === 'USER' && node.children.length) {
-                    setBranchExpanded(node.id, !state.branchExpanded.has(node.id));
-                }
-                jumpToBranchNode(node);
-            };
-            rail.appendChild(dot);
-            rows.push(dot);
-        });
-
-        // 右侧单列正文：优先当前路径，当前路径已结束时退回这一行第一条
-        const primary = visibleNodes.find(node => model.pathSet.has(node.id)) || visibleNodes[0];
-        // 收起态只留当前路径节点：路径结束后的其它分支行在窄条里隐藏
-        row.classList.toggle('is-offpath', !model.pathSet.has(primary.id));
-        if (model.pathSet.has(primary.id)) lastTrackRow = row;
-        const textBox = document.createElement('div');
-        textBox.className = 'dscf-msgnav-branchtext';
         const cell = document.createElement('div');
         fillBranchCell(cell, primary, model, highlightSet);
-        textBox.appendChild(cell);
+        row.append(cell);
         rows.push(cell);
         rowsByKey.set(messageKey(primary.id), cell);
-        parts.push(textBox);
-
-        // 右侧横线的命中条：收起时整块面板不接事件，只有这一小条重新打开命中
-        const hit = document.createElement('span');
-        hit.className = 'dscf-msgnav-branchhit';
-        const line = document.createElement('span');
-        line.className = 'dscf-msgnav-line';
-        hit.append(line);
-        hit.onclick = event => {
-            event.stopPropagation();
-            openNav();
-            if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
-            else switchToBranch(primary);
-        };
-        parts.push(hit);
-
-        row.append(...parts);
         rowEls.push(row);
     });
 
-    const scrollTop = state.list.scrollTop;
-    const scrollLeft = state.list.scrollLeft;
-    state.list.replaceChildren(rootRow, ...rowEls);
-    state.list.scrollTop = scrollTop;
-    state.list.scrollLeft = scrollLeft;
-
-    // 收起态竖轨只覆盖当前路径的第一颗到最后一颗圆点，两端不穿出半行
-    rootRow.classList.add('is-track-first');
-    (lastTrackRow || rootRow).classList.add('is-track-last');
+    // 预览列和轨道共用一个滚动容器，换内容时保留滚动位置
+    const scrollTop = state.body?.scrollTop || 0;
+    state.list.replaceChildren(...rowEls);
+    if (state.body) state.body.scrollTop = scrollTop;
 
     state.rows = rows;
     state.rowsByKey = rowsByKey;
     state.groups = [];
     state.groupsByKey = new Map();
     state.root.classList.add('is-branch');
+    renderTrack();
     requestAnimationFrame(revealActiveRow);
 }
 
@@ -1642,18 +1521,8 @@ function revealActiveRow() {
     state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 }
 
-// 回答默认折叠：圆点、正文、右侧横线都收起，只留一条细线；
-// 展开某条提问后重画分支图，让这一问的回答行恢复成完整高度
-function setBranchExpanded(questionId, expanded) {
-    const has = state.branchExpanded.has(questionId);
-    if (expanded === has) return;
-    if (expanded) state.branchExpanded.add(questionId);
-    else state.branchExpanded.delete(questionId);
-
-    if (state.branch?.hasTree) renderItems();
-}
-
-// 右侧单列正文格子：提问可展开/折叠回答；回答默认折叠，点它跳转或切换分支
+// 预览列的正文格子：回答与提问都直接显示正文；点非当前分支切过去，
+// 点当前路径直接跳转
 function fillBranchCell(cell, node, model, highlightSet) {
     const key = messageKey(node.id);
     const off = !highlightSet.has(node.id);
@@ -1661,10 +1530,10 @@ function fillBranchCell(cell, node, model, highlightSet) {
 
     cell.className = 'dscf-msgnav-item dscf-msgnav-branchcell'
         + (isAnswer ? ' is-sub' : '')
-        + (off ? ' is-off' : '')
-        + (!isAnswer && state.branchExpanded.has(node.id) ? ' is-expanded' : '');
+        + (off ? ' is-off' : '');
     cell.classList.toggle('is-active', key === state.activeKey);
     cell.dataset.key = key;
+    cell.dataset.trackKey = key;
     cell.dataset.messageId = node.id;
     if (isAnswer) cell.dataset.owner = node.parentId;
 
@@ -1679,22 +1548,12 @@ function fillBranchCell(cell, node, model, highlightSet) {
     text.title = node.text || '';
     cell.title = node.text || '';
 
-    // 提问行首放折叠箭头；有回答才显示，没有也留同宽空位
-    const caret = document.createElement('span');
-    caret.className = 'dscf-msgnav-caret';
-    caret.setAttribute('aria-hidden', 'true');
-    if (!isAnswer && node.children.length) caret.innerHTML = CARET_ICON;
-
-    if (isAnswer) cell.replaceChildren(icon, text);
-    else cell.replaceChildren(caret, icon, text);
+    cell.replaceChildren(icon, text);
     cell.onclick = () => {
         openNav();
         if (off) {
             switchToBranch(node);
             return;
-        }
-        if (!isAnswer && node.children.length) {
-            setBranchExpanded(node.id, !state.branchExpanded.has(node.id));
         }
         jumpToBranchNode(node);
     };
@@ -1887,7 +1746,6 @@ function resetBranch() {
     state.branchRetry = 0;
     state.branchTriedChatId = null;
     state.branchTriedMax = 0;
-    state.branchExpanded.clear();
     state.root?.classList.remove('is-branch');
     if (state.card) {
         state.card.style.flex = '';
@@ -2033,7 +1891,7 @@ function renderItems() {
 
         const members = [row];
 
-        // 所有回答都单独占一行子条目，缩进折叠在提问行下
+        // 所有回答都单独占一行子条目，缩进在提问行下
         entry.replies.forEach((reply, index) => {
             const replyRow = state.rowsByKey.get(reply.key) || document.createElement('div');
             fillReplyRow(replyRow, entry, reply, index);
@@ -2041,7 +1899,6 @@ function renderItems() {
         });
 
         fillGroup(group, members);
-        group.classList.toggle('is-expanded', state.expanded.has(entry.key));
         placeGroup(group);
     });
 
@@ -2058,31 +1915,234 @@ function renderItems() {
     state.groups = nextGroups;
     state.groupsByKey = nextGroupsByKey;
 
-    // 收起态竖轨从第一条提问连到最后一条提问；回答子条目收起时本来就不占位
-    state.rows.forEach(row => row.classList.remove('is-track-first', 'is-track-last'));
-    const trackRows = state.entries
-        .map(entry => state.rowsByKey.get(entry.key))
-        .filter(Boolean);
-    trackRows[0]?.classList.add('is-track-first');
-    trackRows[trackRows.length - 1]?.classList.add('is-track-last');
+    // 预览列重画后同步重画轨道，两列顺序与行高保持一致
+    renderTrack();
+}
+
+/* ---------------- 三列结构：节点轨（列 1/2） ----------------
+ * 轨迹列常驻右侧（吸附左边时贴左），收起只画当前路径，展开长成完整节点树。
+ * 预览列在轨道内侧，和轨道共用同一个滚动容器；两列按相同行高逐行对齐。
+ */
+
+// 普通问答列表的轨道圆点：一条消息一颗，行高与预览列一致
+function makeTrackRow(key, text, options = {}) {
+    const row = document.createElement('div');
+    row.className = 'dscf-msgnav-trackrow'
+        + (options.sub ? ' is-sub' : '')
+        + (options.branch ? ' is-branch' : '');
+    row.dataset.trackKey = key;
+    row.dataset.key = key;
+
+    const dot = document.createElement('span');
+    dot.className = 'dscf-msgnav-trackdot'
+        + (options.user ? ' is-user' : '')
+        + (options.off ? ' is-off' : '')
+        + (options.active ? ' is-active' : '');
+    dot.dataset.key = key;
+    dot.dataset.preview = text || '';
+    dot.title = text || '';
+    if (options.messageId) dot.dataset.messageId = options.messageId;
+    dot.addEventListener('click', event => {
+        event.stopPropagation();
+        openNav();
+        options.onClick?.();
+    });
+
+    row.append(dot);
+    return { row, dot };
+}
+
+// 普通列表的轨道：提问与回答各占一行；收起时只看提问，展开后回答行跟着出现
+function renderTrack() {
+    ensureDom();
+    if (state.branch?.hasTree) {
+        renderBranchTrack();
+        return;
+    }
+    if (!state.track) return;
+    state.root.classList.remove('is-branch');
+    state.track.style.width = '';
+
+    const rows = [];
+    const dots = new Map();
+    const questionRows = [];
+    state.entries.forEach(entry => {
+        const { row, dot } = makeTrackRow(entry.key, entry.text, {
+            user: true,
+            active: entry.key === state.activeKey,
+            onClick: () => jumpTo(entry)
+        });
+        rows.push(row);
+        questionRows.push(row);
+        dots.set(entry.key, dot);
+
+        entry.replies.forEach(reply => {
+            const built = makeTrackRow(reply.key, reply.text, {
+                sub: true,
+                active: reply.key === state.activeKey,
+                onClick: () => openReply(reply)
+            });
+            rows.push(built.row);
+            dots.set(reply.key, built.dot);
+        });
+    });
+
+    if (rows.length) {
+        rows[0].classList.add('is-track-first');
+        rows[rows.length - 1].classList.add('is-track-last');
+        questionRows[questionRows.length - 1]?.classList.add('is-track-last-closed');
+    }
+
+    state.track.replaceChildren(...rows);
+    state.trackDots = dots;
+    syncTrackActive();
+}
+
+// 分支图轨道：收起时只画当前路径的一列圆点；展开后画完整车道图，
+// 车道圆点从贴边的一侧向外排（右侧吸附时 lane 0 靠右，左侧吸附时靠左）
+function renderBranchTrack() {
+    const model = state.branch;
+    if (!state.track || !model) return;
+    const open = state.root.classList.contains('is-open');
+    const left = state.root.classList.contains('is-left');
+    const laneCount = open ? model.laneCount : 1;
+    const width = Math.max(34, laneCount * BRANCH_LANE);
+    const xAt = lane => (left
+        ? lane * BRANCH_LANE + BRANCH_LANE / 2
+        : width - (lane * BRANCH_LANE + BRANCH_LANE / 2));
+
+    state.track.style.width = `${width}px`;
+    state.trackDots = new Map();
+    const rows = [];
+
+    const buildDot = (node, x, active, off) => {
+        const dot = document.createElement('span');
+        dot.className = 'dscf-msgnav-trackdot is-branch'
+            + (node.role === 'USER' ? ' is-user' : '')
+            + (off ? ' is-off' : '')
+            + (active ? ' is-active' : '');
+        dot.dataset.key = messageKey(node.id);
+        dot.dataset.messageId = node.id;
+        dot.dataset.preview = node.text || '';
+        dot.title = node.text || '';
+        dot.style.left = `${x}px`;
+        dot.addEventListener('click', event => {
+            event.stopPropagation();
+            openNav();
+            if (off) switchToBranch(node);
+            else jumpToBranchNode(node);
+        });
+        state.trackDots.set(messageKey(node.id), dot);
+        return dot;
+    };
+
+    if (!open) {
+        // 收起态：只用当前路径，圆点居中排成一条竖轨
+        const rootRow = document.createElement('div');
+        rootRow.className = 'dscf-msgnav-trackrow is-branch is-track-first';
+        rootRow.dataset.trackKey = ROOT_KEY;
+        const rootDot = document.createElement('span');
+        rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
+            + (state.activeKey === ROOT_KEY ? ' is-active' : '');
+        rootDot.dataset.key = ROOT_KEY;
+        rootDot.dataset.preview = '会话开始';
+        rootDot.title = '回到会话顶部';
+        rootDot.addEventListener('click', event => {
+            event.stopPropagation();
+            openNav();
+            jumpToRoot();
+        });
+        rootRow.append(rootDot);
+        rows.push(rootRow);
+        state.trackDots.set(ROOT_KEY, rootDot);
+
+        const path = model.path || [];
+        path.forEach((node, index) => {
+            const key = messageKey(node.id);
+            const row = document.createElement('div');
+            row.className = 'dscf-msgnav-trackrow is-branch';
+            row.dataset.trackKey = key;
+            if (index === path.length - 1) row.classList.add('is-track-last');
+            row.append(buildDot(node, width / 2, key === state.activeKey, false));
+            rows.push(row);
+        });
+        if (!path.length) rootRow.classList.add('is-track-last');
+    } else {
+        const highlight = selectedPathSet(model);
+        const activeId = activeBranchId();
+        const renderedDepths = new Set(model.rows.map((_, depth) => depth));
+
+        // 顶部虚拟根
+        const rootRow = document.createElement('div');
+        rootRow.className = 'dscf-msgnav-trackrow is-branch is-rootrow is-track-first';
+        rootRow.dataset.trackKey = ROOT_KEY;
+        rootRow.style.height = `${BRANCH_ROW_H}px`;
+        rootRow.innerHTML = branchRootLinesMarkup(model, highlight, width, xAt);
+        const rootDot = document.createElement('span');
+        rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
+            + (state.activeKey === ROOT_KEY ? ' is-active' : '');
+        rootDot.dataset.key = ROOT_KEY;
+        rootDot.dataset.preview = '会话开始';
+        rootDot.title = '回到会话顶部';
+        rootDot.style.left = `${xAt(0)}px`;
+        rootDot.addEventListener('click', event => {
+            event.stopPropagation();
+            openNav();
+            jumpToRoot();
+        });
+        rootRow.append(rootDot);
+        state.trackDots.set(ROOT_KEY, rootDot);
+        rows.push(rootRow);
+
+        model.rows.forEach(nodes => {
+            if (!nodes.length) return;
+            const primary = nodes.find(node => model.pathSet.has(node.id)) || nodes[0];
+            const row = document.createElement('div');
+            row.className = 'dscf-msgnav-trackrow is-branch';
+            row.dataset.trackKey = messageKey(primary.id);
+            row.style.height = `${BRANCH_ROW_H}px`;
+            row.innerHTML = branchLinesMarkup(
+                nodes, model, BRANCH_ROW_H, renderedDepths, highlight, activeId, width, xAt
+            );
+            nodes.forEach(node => {
+                const key = messageKey(node.id);
+                row.append(buildDot(
+                    node,
+                    xAt(node.lane),
+                    key === state.activeKey,
+                    !highlight.has(node.id)
+                ));
+            });
+            rows.push(row);
+        });
+        rows[rows.length - 1]?.classList.add('is-track-last');
+    }
+
+    state.track.replaceChildren(...rows);
+    syncTrackActive();
+}
+
+// 高亮跟随滚动：轨道圆点只换 class，不整列重画，悬停状态不会被打断
+function syncTrackActive() {
+    if (!state.track) return;
+    const highlight = state.branch?.hasTree ? selectedPathSet(state.branch) : null;
+    state.track.querySelectorAll('.dscf-msgnav-trackdot').forEach(dot => {
+        dot.classList.toggle('is-active', dot.dataset.key === state.activeKey);
+        if (highlight && dot.dataset.messageId) {
+            dot.classList.toggle('is-off', !highlight.has(dot.dataset.messageId));
+        }
+    });
 }
 
 function fillItemRow(row, entry) {
     const active = entry.key === state.activeKey;
-    const expandable = entry.replies.length > 0;
-    const expanded = expandable && state.expanded.has(entry.key);
 
-    // 行本身是容器：点击整行展开/收起该提问的回答并跳过去；
-    // 行首箭头只做提示，不单独接事件，避免在箭头上留死区
+    // 行本身是容器：点击整行跳到该提问；回答行在预览列里展开显示，轨道圆点同样可点
     row.className = 'dscf-msgnav-item';
     row.classList.toggle('is-active', active);
     row.dataset.key = entry.key;
+    row.dataset.trackKey = entry.key;
     delete row.dataset.parentKey;
-
-    const caret = document.createElement('span');
-    caret.className = 'dscf-msgnav-caret';
-    caret.setAttribute('aria-hidden', 'true');
-    if (expandable) caret.innerHTML = CARET_ICON;
 
     const icon = document.createElement('span');
     icon.className = 'dscf-msgnav-icon';
@@ -2092,8 +2152,7 @@ function fillItemRow(row, entry) {
     const jump = document.createElement('button');
     jump.type = 'button';
     jump.className = 'dscf-msgnav-jump';
-    jump.setAttribute('aria-label', jumpLabel(entry, expanded));
-    if (expandable) jump.setAttribute('aria-expanded', String(expanded));
+    jump.setAttribute('aria-label', jumpLabel(entry));
 
     const text = document.createElement('span');
     text.className = 'dscf-msgnav-text';
@@ -2101,17 +2160,10 @@ function fillItemRow(row, entry) {
     text.title = entry.text || '';
     jump.append(text);
 
-    const indicator = document.createElement('span');
-    indicator.className = 'dscf-msgnav-indicator';
-    const line = document.createElement('span');
-    line.className = 'dscf-msgnav-line';
-    indicator.append(line);
+    row.replaceChildren(icon, jump);
 
-    row.replaceChildren(caret, icon, jump, indicator);
-
-    // 整行都是命中区（正文、箭头、最右侧横线）：点提问先切换子回答展开态，再跳到该提问
+    // 整行都是命中区（正文、图标）：点提问跳到该提问；节点轨在独立列里接同样的跳转
     row.onclick = () => {
-        if (expandable) setEntryExpanded(entry.key, !state.expanded.has(entry.key));
         jumpTo(entry);
     };
 }
@@ -2121,6 +2173,7 @@ function fillReplyRow(row, entry, reply, index) {
     row.className = 'dscf-msgnav-item is-sub';
     row.classList.toggle('is-active', reply.key === state.activeKey);
     row.dataset.key = reply.key;
+    row.dataset.trackKey = reply.key;
     row.dataset.parentKey = entry.key;
 
     const icon = document.createElement('span');
@@ -2143,20 +2196,13 @@ function fillReplyRow(row, entry, reply, index) {
     text.title = reply.text || '';
     jump.append(text);
 
-    const indicator = document.createElement('span');
-    indicator.className = 'dscf-msgnav-indicator';
-    const line = document.createElement('span');
-    line.className = 'dscf-msgnav-line';
-    indicator.append(line);
+    row.replaceChildren(icon, order, jump);
 
-    row.replaceChildren(icon, order, jump, indicator);
-
-    row.onclick = () => openReply(entry, reply);
+    row.onclick = () => openReply(reply);
 }
 
-// 点击回答行：展开它所在的提问，并跳到这条回答（高亮落在回答行上）
-function openReply(entry, reply) {
-    setEntryExpanded(entry.key, true);
+// 点击回答行：跳到这条回答（高亮落在回答行上）
+function openReply(reply) {
     jumpToKey(reply.key, reply.el, reply.key, true);
 }
 
@@ -2169,6 +2215,11 @@ function syncBranchTexts() {
         const item = state.itemsByKey.get(messageKey(id));
         if (!item || !item.el || !item.el.isConnected) return;
         setRowText(row.querySelector('.dscf-msgnav-text'), item.text, '（无正文）');
+        const dot = state.trackDots.get(messageKey(id));
+        if (dot) {
+            dot.dataset.preview = item.text || '';
+            dot.title = item.text || '';
+        }
     });
 }
 
@@ -2189,9 +2240,7 @@ function syncEntryTexts() {
         if (entry) {
             setRowText(row.querySelector('.dscf-msgnav-text'), entry.text, '（无正文）');
             const jump = row.querySelector('.dscf-msgnav-jump');
-            if (jump) {
-                jump.setAttribute('aria-label', jumpLabel(entry, state.expanded.has(entry.key)));
-            }
+            if (jump) jump.setAttribute('aria-label', jumpLabel(entry));
             return;
         }
 
@@ -2221,6 +2270,7 @@ function syncVisibility() {
     // 收起时一并放掉悬停锁定，下次展开重新按指针位置决定
     if (!visible) {
         state.root.classList.remove('is-open');
+        renderTrack();
         hidePreview();
     }
     state.root.classList.toggle('is-visible', visible);
@@ -2301,7 +2351,10 @@ function positionNavCard(side, cardLeft, cardTop) {
     const card = state.card;
     if (!root || !card) return;
 
+    const wasLeft = root.classList.contains('is-left');
     root.classList.toggle('is-left', side === 'left');
+    // 分支车道按贴边方向镜像（lane 0 永远最靠近屏幕边缘），跨边时重画轨道
+    if (wasLeft !== (side === 'left') && state.branch?.hasTree) renderTrack();
     root.style.transform = 'none';
     root.style.right = 'auto';
     root.style.left = side === 'left'
@@ -2315,7 +2368,9 @@ function layoutNavCard(side, top) {
     const root = state.root;
     if (!root) return;
     const left = side === 'left';
+    const wasLeft = root.classList.contains('is-left');
     root.classList.toggle('is-left', left);
+    if (wasLeft !== left && state.branch?.hasTree) renderTrack();
     root.style.top = `${top}px`;
     root.style.transform = 'none';
     // 边距与样式里的 16px 保持一致；左吸附从对话区左沿起算，不进侧栏
@@ -2464,13 +2519,14 @@ function clearMessageNav() {
     state.signature = '';
     state.activeKey = null;
     state.topInset = 0;
-    state.expanded.clear();
     state.rows.forEach(row => row.remove());
     state.groups.forEach(group => group.remove());
     state.rows = [];
     state.rowsByKey = new Map();
     state.groups = [];
     state.groupsByKey = new Map();
+    state.track?.replaceChildren();
+    state.trackDots = new Map();
     syncVisibility();
 }
 
@@ -2483,7 +2539,6 @@ function resetDiscovery() {
     state.entries = [];
     state.signature = '';
     state.activeKey = null;
-    state.expanded.clear();
     // 新会话重新从「未展示」开始；先不急着收起面板，等这次刷新读到新会话的消息再定，
     // 免得地址栏一变就先隐一下再出现
     state.shown = false;
@@ -2652,6 +2707,9 @@ export function teardownMessageNav() {
     state.list = null;
     state.card = null;
     state.bar = null;
+    state.body = null;
+    state.track = null;
+    state.trackDots = new Map();
     state.rows = [];
     state.rowsByKey = new Map();
     state.groups = [];
@@ -2662,7 +2720,6 @@ export function teardownMessageNav() {
     state.activeKey = null;
     state.signature = '';
     state.topInset = 0;
-    state.expanded.clear();
     identity = createIdentity();
     state.dismissed = false;
     state.shown = false;

@@ -195,26 +195,14 @@ export function addCSSClass() {
             justify-content: flex-start;
         }
 
-        .dscf-msgnav.is-left .dscf-msgnav-items {
-            padding: 6px;
-        }
-
-        .dscf-msgnav.is-left .dscf-msgnav-item {
-            flex-direction: row-reverse;
-        }
-
-        .dscf-msgnav.is-left .dscf-msgnav-jump {
-            justify-content: flex-start;
-        }
-
         /* 窄屏也让出位置而不是整个隐藏：收起时只是右侧一列 34px 宽的横线，展开是悬停操作，
            压住正文的范围有限，隐藏反而让窄屏用户完全用不到导航 */
 
-        /* 列表宽度固定 240：收起时透明、只漏出右侧横线，展开时条目不再横向跳动。
-           高度由条目内容决定，容器不再撑到固定 300px */
+        /* 卡片宽度由「预览列 240 + 轨道列」自动决定：收起时透明、只漏出贴边轨道，
+           展开时条目不再横向跳动。高度由内容决定，容器不撑到固定 300px */
         .dscf-msgnav-list {
             position: relative;
-            flex: 0 0 240px;
+            flex: 0 0 auto;
             display: flex;
             flex-direction: column;
             max-height: min(322px, calc(100vh - 32px));
@@ -224,6 +212,27 @@ export function addCSSClass() {
             overflow: hidden;
             pointer-events: none;
             transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
+        }
+
+        /* [三列结构] 预览列与轨道列同处一个滚动容器：滚动其中一列，另一列逐行跟着走。
+           右吸附时预览在左、轨道贴右；左吸附时整组镜像（轨道贴左、预览在右） */
+        .dscf-msgnav-body {
+            display: flex;
+            flex-direction: row;
+            align-items: stretch;
+            max-height: min(290px, calc(100vh - 60px));
+            overflow-y: auto;
+            overflow-x: hidden;
+            scrollbar-width: none;
+        }
+
+        .dscf-msgnav-body::-webkit-scrollbar {
+            width: 0;
+            height: 0;
+        }
+
+        .dscf-msgnav.is-left .dscf-msgnav-body {
+            flex-direction: row-reverse;
         }
 
         .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-list {
@@ -358,18 +367,157 @@ export function addCSSClass() {
             background-color: rgba(103, 112, 254, 0.16);
         }
 
-        /* 列表高度随条目走，最多撑满容器；条目整体垂直居中 */
+        /* 列 3 预览：固定一列 240 宽，行高与轨道逐行对齐；收起时整列透明且不接事件 */
         .dscf-msgnav-items {
-            flex: 0 1 auto;
-            max-height: 290px;
-            padding: 6px;
+            flex: 0 0 240px;
+            width: 240px;
+            padding: 6px 0 6px 6px;
             box-sizing: border-box;
-            overflow-y: auto;
-            scrollbar-width: none;
+            transition: opacity 0.18s ease;
         }
 
-        .dscf-msgnav-items::-webkit-scrollbar {
-            width: 0;
+        .dscf-msgnav.is-left .dscf-msgnav-items {
+            padding: 6px 6px 6px 0;
+        }
+
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-items {
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* 列 1/2 节点轨：收起时只露这一条，展开后原位长成节点树 */
+        .dscf-msgnav-track {
+            position: relative;
+            flex: 0 0 34px;
+            width: 34px;
+            min-height: 100%;
+            padding: 6px 0;
+            box-sizing: border-box;
+            pointer-events: auto;
+        }
+
+        .dscf-msgnav-trackrow {
+            position: relative;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: 30px;
+        }
+
+        .dscf-msgnav-trackrow.is-sub {
+            height: 24px;
+        }
+
+        .dscf-msgnav-trackrow.is-branch {
+            height: 34px;
+        }
+
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-sub {
+            display: none;
+        }
+
+        /* 竖轨画在每一行上：滚动和行增删都跟着行对齐，不会脱离圆点 */
+        .dscf-msgnav-trackrow:not(.is-branch)::before,
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch::before {
+            content: "";
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: 50%;
+            width: 2px;
+            margin-left: -1px;
+            border-radius: 1px;
+            background-color: var(--dscf-nav-line);
+            opacity: 0.7;
+        }
+
+        .dscf-msgnav-trackrow.is-track-first::before {
+            top: 50%;
+        }
+
+        .dscf-msgnav-trackrow.is-track-last::before {
+            bottom: 50%;
+        }
+
+        /* 收起时回答行隐藏，竖轨要停在最后一颗提问圆点上 */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-track-last::before {
+            bottom: 0;
+        }
+
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-track-last-closed::before {
+            bottom: 50%;
+        }
+
+        .dscf-msgnav-trackdot {
+            position: absolute;
+            left: 50%;
+            top: 50%;
+            z-index: 1;
+            width: 7px;
+            height: 7px;
+            margin: -3.5px 0 0 -3.5px;
+            box-sizing: border-box;
+            border: 1.5px solid var(--dscf-nav-line);
+            border-radius: 50%;
+            background-color: var(--dscf-nav-solid);
+            cursor: pointer;
+            transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+        }
+
+        .dscf-msgnav-trackdot.is-branch {
+            margin: 0;
+            transform: translate(-50%, -50%);
+        }
+
+        .dscf-msgnav-trackdot.is-user {
+            background-color: var(--dscf-nav-active);
+            border-color: var(--dscf-nav-active);
+        }
+
+        .dscf-msgnav-trackdot.is-off {
+            background-color: var(--dscf-nav-solid);
+            border-color: var(--dscf-nav-line);
+        }
+
+        .dscf-msgnav-trackdot.is-user.is-off {
+            background-color: var(--dscf-nav-solid);
+            border-color: var(--dscf-nav-active);
+        }
+
+        .dscf-msgnav-trackdot:not(.is-off) {
+            border-color: var(--dscf-nav-active);
+        }
+
+        .dscf-msgnav-trackdot.is-active {
+            transform: scale(1.35);
+        }
+
+        .dscf-msgnav-trackdot.is-branch.is-active {
+            transform: translate(-50%, -50%) scale(1.3);
+        }
+
+        .dscf-msgnav-trackdot.is-rootdot {
+            width: 9px;
+            height: 9px;
+            margin: -4.5px 0 0 -4.5px;
+        }
+
+        .dscf-msgnav-trackdot.is-branch.is-rootdot {
+            margin: 0;
+        }
+
+        /* 两列联动：悬停预览列时轨道圆点放大，悬停轨道时预览行轻微着色 */
+        .dscf-msgnav-item.is-hover {
+            background-color: rgba(103, 112, 254, 0.08);
+            border-radius: 4px;
+        }
+
+        .dscf-msgnav-trackrow.is-hover .dscf-msgnav-trackdot {
+            transform: scale(1.35);
+        }
+
+        .dscf-msgnav-trackrow.is-hover .dscf-msgnav-trackdot.is-branch {
+            transform: translate(-50%, -50%) scale(1.3);
         }
 
         /* 一项一条消息：行首是预览开关、中间是预览文字、行尾是横线；收起时文字和开关透明，
@@ -403,31 +551,7 @@ export function addCSSClass() {
             cursor: pointer;
         }
 
-        /* [导航展开标记]: 提问行行首的折叠箭头，有回答才显示；展开后转向下。
-            无回答的提问也保留同宽空位，所有提问正文对齐 */
-        .dscf-msgnav-caret {
-            flex: 0 0 14px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 14px;
-            color: var(--dscf-nav-title);
-            opacity: 0;
-            transition: transform 0.15s ease, opacity 0.1s ease, color 0.2s ease;
-        }
-
-        .dscf-msgnav-caret svg {
-            display: block;
-            width: 10px;
-            height: 10px;
-        }
-
-        .dscf-msgnav-group.is-expanded .dscf-msgnav-caret {
-            transform: rotate(90deg);
-        }
-
-        /* [问/答图标]: 每条标题左侧标出角色；提问在展开箭头之后，回答在序号之前。
-            收起成横线时和文字一起透明 */
+        /* [问/答图标]: 每条标题左侧标出角色，收起时和文字一起透明 */
         .dscf-msgnav-icon {
             flex: 0 0 14px;
             display: inline-flex;
@@ -472,18 +596,8 @@ export function addCSSClass() {
             opacity: 1;
         }
 
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-caret {
-            opacity: 0.55;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-caret {
-            color: var(--dscf-nav-active);
-            opacity: 1;
-        }
-
-        /* [导航条目分组]：每个提问连同它的回答行编成一组；回答行缩进、默认折叠，
-            点击提问展开/收起（滚动到某条回答时会自动展开它所在的提问）。
-            收起成横线时不展开子条目，避免列表高度随滚动变化；连续多条提问仍各自一行 */
+        /* [导航条目分组]：每个提问连同它的回答行编成一组；预览列展开后回答行
+            和轨道圆点都逐行出现，收起时整列隐藏，不随条目变化抖动 */
         .dscf-msgnav-group {
             display: flex;
             flex-direction: column;
@@ -493,16 +607,8 @@ export function addCSSClass() {
             display: none;
         }
 
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-group.is-expanded > .dscf-msgnav-item.is-sub {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-group > .dscf-msgnav-item.is-sub {
             display: flex;
-        }
-
-        /* 分组折叠时若当前读到它的某条回答，让提问行接管横线高亮：
-           收起成横线时看不到子条目，手动收起的分组也不该丢掉位置指示 */
-        .dscf-msgnav-group:not(.is-expanded):has(> .dscf-msgnav-item.is-sub.is-active) > .dscf-msgnav-item:not(.is-sub) .dscf-msgnav-line,
-        .dscf-msgnav:not(.is-open):not(.is-flying) .dscf-msgnav-group:has(> .dscf-msgnav-item.is-sub.is-active) > .dscf-msgnav-item:not(.is-sub) .dscf-msgnav-line {
-            background-color: var(--dscf-nav-active);
-            transform: scale(1.5);
         }
 
         /* 回答子条目：行首序号标明同一提问下的第几条，文字缩进一级、比提问矮一档，
@@ -546,19 +652,26 @@ export function addCSSClass() {
             opacity: 1;
         }
 
-        /* [分支图]: DeepSeek 有兄弟版本时切成平行网格——横轴是分支车道，纵轴是消息深度。
-            同一分叉点的兄弟版本并排在同一行；面板宽度由 JS 按车道数写进内联 flex */
+        /* [分支图]: DeepSeek 有兄弟版本时，右侧轨道列画完整车道树，
+            内侧预览列仍是一行一个深度——同一分叉的兄弟圆点在轨道里并排。
+            轨道宽度由 JS 按车道数写到内联 width */
         .dscf-msgnav.is-branch .dscf-msgnav-list {
             max-height: min(62vh, 540px);
         }
 
-        .dscf-msgnav.is-branch .dscf-msgnav-items {
+        .dscf-msgnav.is-branch .dscf-msgnav-body {
             max-height: min(calc(62vh - 44px), 496px);
-            padding: 6px 0;
-            overflow-x: auto;
         }
 
-        /* 一个深度一行：左边窄车道只放兄弟圆点，右边一列放正文 */
+        .dscf-msgnav.is-branch .dscf-msgnav-items {
+            padding: 6px 0 6px 6px;
+        }
+
+        .dscf-msgnav.is-left.is-branch .dscf-msgnav-items {
+            padding: 6px 6px 6px 0;
+        }
+
+        /* 一个深度一行：预览列只有正文，分支车道在轨道列里 */
         .dscf-msgnav-branchrow {
             position: relative;
             display: flex;
@@ -566,56 +679,14 @@ export function addCSSClass() {
             box-sizing: border-box;
         }
 
-        .dscf-msgnav-branchrail {
-            position: relative;
-            flex: 0 0 auto;
-            height: 100%;
-        }
-
-        .dscf-msgnav-branchtext {
-            position: relative;
-            flex: 1 1 auto;
-            min-width: 0;
-            height: 100%;
-            padding-right: 18px;
-            box-sizing: border-box;
-        }
-
-        /* 收起时只留右侧横线；这一小条单独接事件，面板收起时也能点 */
-        .dscf-msgnav-branchhit {
-            position: absolute;
-            right: 0;
-            top: 50%;
-            z-index: 1;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            width: 16px;
-            height: 20px;
-            margin-top: -10px;
-            pointer-events: auto;
-            cursor: pointer;
-        }
-
-        .dscf-msgnav-branchrow.is-active-row .dscf-msgnav-branchhit .dscf-msgnav-line {
-            background-color: var(--dscf-nav-active);
-            transform: scale(1.5);
-        }
-
-        /* 分叉图：收起时和文字一起隐藏，展开后显示车道与圆点 */
-        .dscf-msgnav-branchlines {
+        /* 分叉连线画在轨道行里，圆点覆盖在线上 */
+        .dscf-msgnav-trackrow .dscf-msgnav-branchlines {
             position: absolute;
             left: 0;
             top: 0;
             display: block;
             overflow: visible;
             pointer-events: none;
-            opacity: 0;
-            transition: opacity 0.18s ease;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-branchlines {
-            opacity: 1;
         }
 
         .dscf-branch-line {
@@ -631,69 +702,15 @@ export function addCSSClass() {
             stroke-opacity: 0.9;
         }
 
-        /* 车道圆点：兄弟版本在同一行里各自占一个窄车道，只有圆点并排，文字留给右侧单列 */
-        .dscf-branchdot {
-            position: absolute;
-            top: 50%;
-            width: 8px;
-            height: 8px;
-            margin: -4px 0 0 -4px;
-            border: 1.5px solid var(--dscf-nav-line);
-            border-radius: 50%;
-            background-color: var(--dscf-nav-solid);
-            box-sizing: border-box;
-            opacity: 0;
-            pointer-events: none;
-            cursor: pointer;
-            transition: opacity 0.18s ease, border-color 0.2s ease,
-                background-color 0.2s ease, transform 0.2s ease;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-branchdot {
-            opacity: 1;
-            pointer-events: auto;
-        }
-
-        /* 提问是实心品牌色节点，回答是空心节点；当前路径以外的分支整体变淡 */
-        .dscf-branchdot.is-user {
-            background-color: var(--dscf-nav-active);
-            border-color: var(--dscf-nav-active);
-        }
-
-        .dscf-branchdot.is-off {
-            background-color: var(--dscf-nav-solid);
-            border-color: var(--dscf-nav-line);
-        }
-
-        .dscf-branchdot.is-user.is-off {
-            background-color: var(--dscf-nav-solid);
-            border-color: var(--dscf-nav-active);
-        }
-
-        /* 路径上的回答节点：保持空心区分角色，但边框也变品牌色 */
-        .dscf-branchdot:not(.is-off) {
-            border-color: var(--dscf-nav-active);
-        }
-
-        .dscf-branchdot.is-active {
-            transform: scale(1.3);
-        }
-
-        /* 顶部虚拟根：比其他节点稍大一点，提示这是整棵树的起点 */
-        .dscf-branchdot.is-rootdot {
-            width: 9px;
-            height: 9px;
-            margin: -4.5px 0 0 -4.5px;
-        }
-
         .dscf-msgnav-branchcell.is-root .dscf-msgnav-text {
             font-size: 11px;
             color: var(--dscf-nav-title);
         }
 
-        /* 右侧单列正文：圆点在左车道，正文从车道右侧开始 */
+        /* 预览列的一行正文：占满 240 宽，正文从图标后开始 */
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell,
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+            flex: 1 1 auto;
             height: 100%;
             min-width: 0;
             display: flex;
@@ -727,11 +744,6 @@ export function addCSSClass() {
             border-radius: 4px;
         }
 
-        /* 提问行首的折叠箭头：展开后转向下 */
-        .dscf-msgnav-branchcell.is-expanded .dscf-msgnav-caret {
-            transform: rotate(90deg);
-        }
-
         /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
         .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-text {
             opacity: 0.5;
@@ -746,114 +758,14 @@ export function addCSSClass() {
             opacity: 1;
         }
 
-        /* 横线的定位盒固定 16×20，横线本身 8×2；当前项放大 1.5 倍并变成品牌色。
-           收起时列表整体不接事件，唯独横线这一小条重新打开命中：触屏第一次点横线
-           也能直接跳转，不会因为面板还没展开而丢掉点击 */
-        .dscf-msgnav-indicator {
-            flex: 0 0 16px;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            width: 16px;
-            height: 20px;
-            pointer-events: auto;
-        }
-
-        .dscf-msgnav-line {
-            width: 8px;
-            height: 2px;
-            border-radius: 4px;
-            background-color: var(--dscf-nav-line);
-            /* 展开面板不再显示行尾小横线；收起态的节点圆点由下面的节点轨规则重新打开 */
-            opacity: 0;
-            transition: background-color 0.2s ease, transform 0.2s ease;
-        }
-
-        /* 悬停条目：正文、箭头和横线一起提到正文色 */
-        .dscf-msgnav-item:hover .dscf-msgnav-line {
-            background-color: var(--dscf-nav-hover);
-        }
-
-        .dscf-msgnav-item:hover .dscf-msgnav-text,
-        .dscf-msgnav-item:hover .dscf-msgnav-caret {
+        /* 悬停条目：正文提到正文色 */
+        .dscf-msgnav-item:hover .dscf-msgnav-text {
             color: var(--dscf-nav-hover);
-        }
-
-        .dscf-msgnav-item.is-active .dscf-msgnav-line {
-            background-color: var(--dscf-nav-active);
-            transform: scale(1.5);
         }
 
         .dscf-msgnav-item.is-active .dscf-msgnav-text {
             color: var(--dscf-nav-active);
             font-weight: 500;
-        }
-
-        /* [收起态节点轨]: 收起时不再显示一排小横线，而是把每行右侧的指示器换成
-           一条竖轨 + 节点圆点；有分叉的站点只保留当前路径所在的节点行。
-           竖轨画在行上而不是容器上，滚动和条目增删时都能跟着行对齐；
-           展开后仍用原来的行尾横线/分支图圆点 */
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
-            content: "";
-            position: absolute;
-            top: 0;
-            bottom: 0;
-            right: 7px;
-            width: 2px;
-            border-radius: 1px;
-            background-color: var(--dscf-nav-line);
-            opacity: 0.7;
-        }
-
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-line {
-            width: 7px;
-            height: 7px;
-            border: 1.5px solid var(--dscf-nav-line);
-            border-radius: 50%;
-            background-color: var(--dscf-nav-solid);
-            box-sizing: border-box;
-            opacity: 1;
-        }
-
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-active .dscf-msgnav-line,
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-active-row .dscf-msgnav-branchhit .dscf-msgnav-line {
-            border-color: var(--dscf-nav-active);
-            background-color: var(--dscf-nav-active);
-            transform: scale(1.35);
-        }
-
-        /* 收起态只保留当前路径：路径结束后的其它分支行不占窄条，悬停后再完整展开 */
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-offpath {
-            display: none;
-        }
-
-        /* 收起态不要选中行的整块底色：文字已隐藏，只剩节点轨 */
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchcell.is-active {
-            background-color: transparent;
-        }
-
-        /* 竖轨从第一颗圆点到最后一颗圆点为止，不再在轨道两端各穿出半行 */
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-first::before,
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-first::before {
-            top: 50%;
-        }
-
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-last::before,
-        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-last::before {
-            bottom: 50%;
-        }
-
-        /* 导航吸附到左边时，节点轨和命中圆点跟着贴左边缘，与条目镜像保持一致 */
-        .dscf-msgnav.is-left:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
-        .dscf-msgnav.is-left:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
-            right: auto;
-            left: 7px;
-        }
-
-        .dscf-msgnav.is-left:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchhit {
-            right: auto;
-            left: 0;
         }
 
         /* 深色主题：各站点标记不同（ChatGPT/Grok 用 html.dark，DeepSeek 用 body.dark，
