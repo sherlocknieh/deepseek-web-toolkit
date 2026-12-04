@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1410
+// @version      2026.12.04.1412
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -3008,16 +3008,16 @@
 	function isBranchNodeVisible(node) {
 		return node.role === "USER" || node.parentId != null && state.branchExpanded.has(node.parentId);
 	}
-	function collectVisibleChildren(node, model) {
+	function collectLineChildren(node, renderedDepths) {
 		const children = [];
 		const walk = (current) => {
-			for (const child of current.children) if (isBranchNodeVisible(child)) children.push(child);
+			for (const child of current.children) if (renderedDepths.has(child.depth)) children.push(child);
 			else walk(child);
 		};
 		walk(node);
 		return children;
 	}
-	function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
+	function branchLinesMarkup(nodes, model, height, renderedDepths) {
 		const width = model.laneCount * BRANCH_LANE;
 		const top = Math.min(BRANCH_TOP, height / 2);
 		const dotY = top + (height - top) / 2;
@@ -3026,7 +3026,7 @@
 		for (const node of nodes) {
 			const cx = x(node.lane);
 			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-			const children = collectVisibleChildren(node, model);
+			const children = collectLineChildren(node, renderedDepths);
 			if (!children.length) continue;
 			parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
 			for (const child of children) {
@@ -3093,6 +3093,10 @@
 		};
 		rootRow.append(rootRail, rootTextBox, rootHit);
 		rows.push(rootDot, rootCell);
+		const renderedDepths = new Set();
+		model.rows.forEach((nodes, depth) => {
+			if (nodes.some(isBranchNodeVisible)) renderedDepths.add(depth);
+		});
 		const rowEls = [];
 		model.rows.forEach((nodes, depth) => {
 			const visibleNodes = nodes.filter(isBranchNodeVisible);
@@ -3106,7 +3110,7 @@
 			const rail = document.createElement("div");
 			rail.className = "dscf-msgnav-branchrail";
 			rail.style.width = `${railWidth}px`;
-			rail.innerHTML = branchLinesMarkup(visibleNodes, model, BRANCH_ROW_H);
+			rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths);
 			const parts = [rail];
 			visibleNodes.forEach((node) => {
 				const key = messageKey(node.id);

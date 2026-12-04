@@ -1208,13 +1208,13 @@ function isBranchNodeVisible(node) {
         || (node.parentId != null && state.branchExpanded.has(node.parentId));
 }
 
-// 收集这条分支在折叠图上真正的可见孩子：父节点被折叠时继续往它的孩子里找，
-// 这样连线会跳过被删掉的回答行，直接连到下面的提问
-function collectVisibleChildren(node, model) {
+// 这一行里真正参与连线的孩子：子节点所在深度还有别的回答展开时，子节点虽然
+// 本身折叠，也要留一条穿行线；整行都没展开则继续往孩子里找，直到下一个会渲染的行
+function collectLineChildren(node, renderedDepths) {
     const children = [];
     const walk = current => {
         for (const child of current.children) {
-            if (isBranchNodeVisible(child)) children.push(child);
+            if (renderedDepths.has(child.depth)) children.push(child);
             else walk(child);
         }
     };
@@ -1225,7 +1225,7 @@ function collectVisibleChildren(node, model) {
 // 一行里的分叉线：每个节点只从上边界竖直落到自己的圆点；需要分叉时在行底
 // 横向拉到各可见孩子的车道，再让下一行从顶部竖直接上。
 // 横向线都在父行底部，不会穿过同一行其他兄弟的圆点
-function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
+function branchLinesMarkup(nodes, model, height, renderedDepths) {
     const width = model.laneCount * BRANCH_LANE;
     const top = Math.min(BRANCH_TOP, height / 2);
     const dotY = top + (height - top) / 2;
@@ -1237,7 +1237,7 @@ function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
         // 从上一行底部接进来的竖线
         parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
 
-        const children = collectVisibleChildren(node, model);
+        const children = collectLineChildren(node, renderedDepths);
         if (!children.length) continue;
 
         // 圆点下方先走到行底，再在行底分到各孩子的车道
@@ -1333,8 +1333,13 @@ function renderBranchRows() {
     rootRow.append(rootRail, rootTextBox, rootHit);
     rows.push(rootDot, rootCell);
 
-    // 折叠的回答整行不渲染：圆点、正文、右侧横线和那一截连线一起消失，
-    // 子提问的连线改由 collectVisibleChildren 直接接到上面的提问
+    // 整行回答都折叠时这一行不渲染；但同一深度只要有一条回答展开，这行就要保留，
+    // 其它折叠回答在本行里画穿行线（不画圆点），否则它们的上下分支会断连
+    const renderedDepths = new Set();
+    model.rows.forEach((nodes, depth) => {
+        if (nodes.some(isBranchNodeVisible)) renderedDepths.add(depth);
+    });
+
     const rowEls = [];
     model.rows.forEach((nodes, depth) => {
         const visibleNodes = nodes.filter(isBranchNodeVisible);
@@ -1348,11 +1353,12 @@ function renderBranchRows() {
         row.style.width = `${panelWidth}px`;
         row.style.height = `${BRANCH_ROW_H}px`;
 
-        // 左侧窄车道：竖线画在 SVG 里，圆点用 HTML 铺在车道上，单独接点击
+        // 左侧窄车道：竖线画在 SVG 里，圆点用 HTML 铺在车道上，单独接点击。
+        // 连线用整行节点（含折叠回答的穿行线），圆点只给展开的节点
         const rail = document.createElement('div');
         rail.className = 'dscf-msgnav-branchrail';
         rail.style.width = `${railWidth}px`;
-        rail.innerHTML = branchLinesMarkup(visibleNodes, model, BRANCH_ROW_H);
+        rail.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, renderedDepths);
         const parts = [rail];
 
         visibleNodes.forEach(node => {
