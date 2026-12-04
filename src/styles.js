@@ -630,6 +630,18 @@ export function addCSSClass() {
             transform: scale(1.3);
         }
 
+        /* 顶部虚拟根：比其他节点稍大一点，提示这是整棵树的起点 */
+        .dscf-branchdot.is-rootdot {
+            width: 9px;
+            height: 9px;
+            margin: -4.5px 0 0 -4.5px;
+        }
+
+        .dscf-msgnav-branchcell.is-root .dscf-msgnav-text {
+            font-size: 11px;
+            color: var(--dscf-nav-title);
+        }
+
         /* 右侧单列正文：圆点在左车道，正文从车道右侧开始 */
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell,
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {

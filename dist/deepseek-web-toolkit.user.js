@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1349
+// @version      2026.12.04.1353
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -714,6 +714,18 @@
 
         .dscf-branchdot.is-active {
             transform: scale(1.3);
+        }
+
+        /* 顶部虚拟根：比其他节点稍大一点，提示这是整棵树的起点 */
+        .dscf-branchdot.is-rootdot {
+            width: 9px;
+            height: 9px;
+            margin: -4.5px 0 0 -4.5px;
+        }
+
+        .dscf-msgnav-branchcell.is-root .dscf-msgnav-text {
+            font-size: 11px;
+            color: var(--dscf-nav-title);
         }
 
         /* 右侧单列正文：圆点在左车道，正文从车道右侧开始 */
@@ -3014,12 +3026,27 @@
 		for (const node of nodes) {
 			const cx = x(node.lane);
 			const parent = node.parentId == null ? null : model.nodes.get(node.parentId);
-			if (parent && parent.depth === node.depth - 1) {
+			if (!parent) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
+			else if (parent.depth === node.depth - 1) {
 				const px = x(parent.lane);
 				if (px === cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
 				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${BRANCH_TOP * .8} ${cx} ${BRANCH_TOP * .2} ${cx} ${BRANCH_TOP} L${cx} ${BRANCH_TOP} L${cx} ${dotY}"/>`);
 			}
 			if (node.children.length) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
+		}
+		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
+	}
+	function branchRootLinesMarkup(model) {
+		const width = model.laneCount * BRANCH_LANE;
+		const height = BRANCH_ROW_H;
+		const dotY = 21.5;
+		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
+		const start = x(0);
+		const parts = [`<line class="dscf-branch-line" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`];
+		for (const root of model.rootsOrdered || []) {
+			if (root.lane === 0) continue;
+			const end = x(root.lane);
+			parts.push(`<path class="dscf-branch-line" d="M${start} ${dotY} C${start} ${height * .8} ${end} ${height * .6} ${end} ${height}"/>`);
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}
@@ -3032,6 +3059,40 @@
 		state.card.style.maxWidth = "calc(100vw - 32px)";
 		const rows = [];
 		const rowsByKey = new Map();
+		const rootRow = document.createElement("div");
+		rootRow.className = "dscf-msgnav-branchrow is-rootrow";
+		rootRow.style.width = `${panelWidth}px`;
+		rootRow.style.height = `${BRANCH_ROW_H}px`;
+		const rootRail = document.createElement("div");
+		rootRail.className = "dscf-msgnav-branchrail";
+		rootRail.style.width = `${railWidth}px`;
+		rootRail.innerHTML = branchRootLinesMarkup(model);
+		const rootDot = document.createElement("span");
+		rootDot.className = "dscf-branchdot is-user is-rootdot";
+		rootDot.style.left = `${BRANCH_LANE / 2}px`;
+		rootDot.title = "回到会话顶部";
+		rootDot.onclick = () => jumpToEdge("top");
+		rootRail.appendChild(rootDot);
+		const rootTextBox = document.createElement("div");
+		rootTextBox.className = "dscf-msgnav-branchtext";
+		const rootCell = document.createElement("div");
+		rootCell.className = "dscf-msgnav-item dscf-msgnav-branchcell is-root";
+		const rootText = document.createElement("span");
+		rootText.className = "dscf-msgnav-text";
+		rootText.textContent = "会话开始";
+		rootCell.append(rootText);
+		rootCell.title = "回到会话顶部";
+		rootCell.onclick = () => jumpToEdge("top");
+		rootTextBox.appendChild(rootCell);
+		const rootHit = document.createElement("span");
+		rootHit.className = "dscf-msgnav-branchhit";
+		rootHit.innerHTML = "<span class=\"dscf-msgnav-line\"></span>";
+		rootHit.onclick = (event) => {
+			event.stopPropagation();
+			jumpToEdge("top");
+		};
+		rootRow.append(rootRail, rootTextBox, rootHit);
+		rows.push(rootDot, rootCell);
 		const rowEls = model.rows.map((nodes, depth) => {
 			const row = document.createElement("div");
 			row.className = "dscf-msgnav-branchrow";
@@ -3084,7 +3145,7 @@
 		});
 		const scrollTop = state.list.scrollTop;
 		const scrollLeft = state.list.scrollLeft;
-		state.list.replaceChildren(...rowEls);
+		state.list.replaceChildren(rootRow, ...rowEls);
 		state.list.scrollTop = scrollTop;
 		state.list.scrollLeft = scrollLeft;
 		state.rows = rows;
