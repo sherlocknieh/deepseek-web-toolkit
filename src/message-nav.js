@@ -203,6 +203,8 @@ const state = {
     groupsByKey: new Map(),
     activeKey: null,
     observer: null,
+    // 观察滚动容器（对话区）尺寸：侧栏宽窄变化时左吸附跟着边界走
+    scrollerObserver: null,
     onScroll: null,
     historyTimer: null,
     href: location.href,
@@ -2140,10 +2142,28 @@ function saveNavPosition() {
     }
 }
 
-// 卡片（展开后的 240 宽面板）横向夹在视口内；拖动与飞行都以卡片左侧坐标为基准
-function clampNavLeft(left) {
+// 左侧吸附的下边界：对话区（滚动容器）左沿，侧栏展开时导航不能压进侧栏。
+// 文档：docs/features/message-nav.md「工具条整条可拖」
+function navLeftBound() {
+    const rect = state.scroller?.getBoundingClientRect();
+    if (!rect || !Number.isFinite(rect.left)) return 0;
+    return Math.max(0, Math.min(rect.left, window.innerWidth));
+}
+
+// 卡片横向可移动范围：左边不越过对话区，右边不出视口
+function navMaxLeft() {
     const width = state.card?.offsetWidth || 0;
-    return Math.min(Math.max(0, left), Math.max(0, window.innerWidth - width));
+    return Math.max(navLeftBound(), window.innerWidth - width);
+}
+
+// 左侧吸附位置：对话区左沿再让出和右侧一致的边距
+function navLeftSnap() {
+    return Math.min(navLeftBound() + NAV_EDGE, navMaxLeft());
+}
+
+// 卡片（展开后的 240 宽面板）横向夹在对话区内；拖动与飞行都以卡片左侧坐标为基准
+function clampNavLeft(left) {
+    return Math.min(Math.max(navLeftBound(), left), navMaxLeft());
 }
 
 // 卡片可移动的纵向范围由卡片高度决定：顶边 0（贴顶）到「视口高 - 卡片高」（贴底）
@@ -2186,8 +2206,8 @@ function layoutNavCard(side, top) {
     root.classList.toggle('is-left', left);
     root.style.top = `${top}px`;
     root.style.transform = 'none';
-    // 边距与样式里的 16px 保持一致
-    root.style.left = left ? `${NAV_EDGE}px` : 'auto';
+    // 边距与样式里的 16px 保持一致；左吸附从对话区左沿起算，不进侧栏
+    root.style.left = left ? `${navLeftSnap()}px` : 'auto';
     root.style.right = left ? 'auto' : `${NAV_EDGE}px`;
 }
 
@@ -2206,6 +2226,14 @@ function keepNavInView() {
     const top = clampNavTop(current);
     if (Math.abs(top - current) < 1) return;
     layoutNavCard(state.position.side, top);
+}
+
+// 对话区宽度变化（侧栏展开/收起）不触发 window resize：只重摆左吸附，边界跟着走；
+// 右侧吸附与视口无关，不做多余计算
+function resyncNavSide() {
+    if (!state.position || !state.root || state.drag || state.flyTimer) return;
+    if (state.position.side !== 'left') return;
+    layoutNavCard('left', ratioToTop(state.position.ratio));
 }
 
 // 视口自身变化（手机版/电脑版切换、横竖屏、窗口缩放）后按锚点比例整体重摆
@@ -2306,10 +2334,9 @@ function endNavDrag(event) {
     const side = event.type === 'pointercancel'
         ? drag.side
         : (drag.cardLeft + width / 2 < window.innerWidth / 2 ? 'left' : 'right');
-    const maxLeft = Math.max(0, window.innerWidth - width);
     const cardLeft = side === 'left'
-        ? Math.min(NAV_EDGE, maxLeft)
-        : Math.max(0, maxLeft - NAV_EDGE);
+        ? navLeftSnap()
+        : Math.max(navLeftBound(), navMaxLeft() - NAV_EDGE);
 
     flyNavTo(side, cardLeft, clampNavTop(drag.cardTop));
 }
@@ -2356,6 +2383,17 @@ function attachScroller(scroller) {
     detachScroller();
     state.scroller = scroller;
 
+    // 第一次识别到对话区（或切会话换容器）后，左吸附边界才可知，按新边界重摆一次
+    if (state.position?.side === 'left') {
+        layoutNavCard('left', ratioToTop(state.position.ratio));
+    }
+
+    // 侧栏展开/收起只改对话区宽度，不触发 window resize，用容器尺寸观察补上
+    if (typeof ResizeObserver === 'function') {
+        state.scrollerObserver = new ResizeObserver(resyncNavSide);
+        state.scrollerObserver.observe(scroller);
+    }
+
     state.onScroll = onScroll;
     scroller.addEventListener('scroll', state.onScroll, { passive: true });
 
@@ -2380,6 +2418,8 @@ function detachScroller() {
     document.removeEventListener('keydown', state.onIntent);
     state.observer?.disconnect();
     state.observer = null;
+    state.scrollerObserver?.disconnect();
+    state.scrollerObserver = null;
     state.scroller = null;
     state.onScroll = null;
     state.onIntent = null;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1709
+// @version      2026.12.04.1712
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2380,6 +2380,7 @@
 		groupsByKey: new Map(),
 		activeKey: null,
 		observer: null,
+		scrollerObserver: null,
 		onScroll: null,
 		historyTimer: null,
 		href: location.href,
@@ -3687,9 +3688,20 @@
 			ratio: state.position.ratio
 		}));
 	}
-	function clampNavLeft(left) {
+	function navLeftBound() {
+		const rect = state.scroller?.getBoundingClientRect();
+		if (!rect || !Number.isFinite(rect.left)) return 0;
+		return Math.max(0, Math.min(rect.left, window.innerWidth));
+	}
+	function navMaxLeft() {
 		const width = state.card?.offsetWidth || 0;
-		return Math.min(Math.max(0, left), Math.max(0, window.innerWidth - width));
+		return Math.max(navLeftBound(), window.innerWidth - width);
+	}
+	function navLeftSnap() {
+		return Math.min(navLeftBound() + NAV_EDGE, navMaxLeft());
+	}
+	function clampNavLeft(left) {
+		return Math.min(Math.max(navLeftBound(), left), navMaxLeft());
 	}
 	function clampNavTop(top) {
 		const height = state.root?.getBoundingClientRect().height || 0;
@@ -3718,7 +3730,7 @@
 		root.classList.toggle("is-left", left);
 		root.style.top = `${top}px`;
 		root.style.transform = "none";
-		root.style.left = left ? `${NAV_EDGE}px` : "auto";
+		root.style.left = left ? `${navLeftSnap()}px` : "auto";
 		root.style.right = left ? "auto" : `${NAV_EDGE}px`;
 	}
 	function applyNavPosition(position) {
@@ -3732,6 +3744,11 @@
 		const top = clampNavTop(current);
 		if (Math.abs(top - current) < 1) return;
 		layoutNavCard(state.position.side, top);
+	}
+	function resyncNavSide() {
+		if (!state.position || !state.root || state.drag || state.flyTimer) return;
+		if (state.position.side !== "left") return;
+		layoutNavCard("left", ratioToTop(state.position.ratio));
 	}
 	function rescaleNavPosition() {
 		if (!state.position || !state.root || state.drag || state.flyTimer) return;
@@ -3804,8 +3821,7 @@
 		if (!drag.moved || !state.root || !state.card) return;
 		const width = state.card.offsetWidth;
 		const side = event.type === "pointercancel" ? drag.side : drag.cardLeft + width / 2 < window.innerWidth / 2 ? "left" : "right";
-		const maxLeft = Math.max(0, window.innerWidth - width);
-		flyNavTo(side, side === "left" ? Math.min(NAV_EDGE, maxLeft) : Math.max(0, maxLeft - NAV_EDGE), clampNavTop(drag.cardTop));
+		flyNavTo(side, side === "left" ? navLeftSnap() : Math.max(navLeftBound(), navMaxLeft() - NAV_EDGE), clampNavTop(drag.cardTop));
 	}
 	function stopNavDragListeners() {
 		window.removeEventListener("pointermove", moveNavDrag);
@@ -3842,6 +3858,11 @@
 	function attachScroller(scroller) {
 		detachScroller();
 		state.scroller = scroller;
+		if (state.position?.side === "left") layoutNavCard("left", ratioToTop(state.position.ratio));
+		if (typeof ResizeObserver === "function") {
+			state.scrollerObserver = new ResizeObserver(resyncNavSide);
+			state.scrollerObserver.observe(scroller);
+		}
 		state.onScroll = onScroll;
 		scroller.addEventListener("scroll", state.onScroll, { passive: true });
 		state.onIntent = markScrollIntent;
@@ -3867,6 +3888,8 @@
 		document.removeEventListener("keydown", state.onIntent);
 		state.observer?.disconnect();
 		state.observer = null;
+		state.scrollerObserver?.disconnect();
+		state.scrollerObserver = null;
 		state.scroller = null;
 		state.onScroll = null;
 		state.onIntent = null;
