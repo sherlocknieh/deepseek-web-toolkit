@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1359
+// @version      2026.12.04.1401
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -757,13 +757,6 @@
         .dscf-msgnav-branchcell.is-active {
             background-color: rgba(103, 112, 254, 0.08);
             border-radius: 4px;
-        }
-
-        /* 回答默认折叠：只留圆点，正文隐藏；展开所属提问后才出现 */
-        .dscf-msgnav-branchcell.is-answer-collapsed {
-            visibility: hidden;
-            opacity: 0;
-            pointer-events: none;
         }
 
         /* 提问行首的折叠箭头：展开后转向下 */
@@ -2979,6 +2972,7 @@
 		return model;
 	}
 	var BRANCH_ROW_H = 34;
+	var BRANCH_FOLDED_H = 12;
 	var BRANCH_TOP = 9;
 	var BRANCH_LANE = 14;
 	var BRANCH_TEXT = 240;
@@ -3030,10 +3024,10 @@
 		model.rows = rows;
 		model.laneCount = Math.max(1, lastDepth.length);
 	}
-	function branchLinesMarkup(nodes, model) {
+	function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
 		const width = model.laneCount * BRANCH_LANE;
-		const height = BRANCH_ROW_H;
-		const dotY = 21.5;
+		const top = Math.min(BRANCH_TOP, height / 2);
+		const dotY = top + (height - top) / 2;
 		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
 		const parts = [];
 		for (const node of nodes) {
@@ -3043,7 +3037,7 @@
 			else if (parent.depth === node.depth - 1) {
 				const px = x(parent.lane);
 				if (px === cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${BRANCH_TOP * .8} ${cx} ${BRANCH_TOP * .2} ${cx} ${BRANCH_TOP} L${cx} ${BRANCH_TOP} L${cx} ${dotY}"/>`);
+				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${top * .8} ${cx} ${top * .2} ${cx} ${top} L${cx} ${top} L${cx} ${dotY}"/>`);
 			}
 			if (node.children.length) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
 		}
@@ -3106,18 +3100,24 @@
 		};
 		rootRow.append(rootRail, rootTextBox, rootHit);
 		rows.push(rootDot, rootCell);
+		const isVisible = (node) => node.role === "USER" || node.parentId != null && state.branchExpanded.has(node.parentId);
 		const rowEls = model.rows.map((nodes, depth) => {
+			const visibleNodes = nodes.filter(isVisible);
+			const expandedRow = visibleNodes.length > 0;
+			const height = expandedRow ? BRANCH_ROW_H : BRANCH_FOLDED_H;
 			const row = document.createElement("div");
 			row.className = "dscf-msgnav-branchrow";
 			row.dataset.depth = depth;
-			row.classList.toggle("is-active-row", nodes.some((node) => messageKey(node.id) === state.activeKey));
+			row.classList.toggle("is-folded", !expandedRow);
+			row.classList.toggle("is-active-row", visibleNodes.some((node) => messageKey(node.id) === state.activeKey));
 			row.style.width = `${panelWidth}px`;
-			row.style.height = `${BRANCH_ROW_H}px`;
+			row.style.height = `${height}px`;
 			const rail = document.createElement("div");
 			rail.className = "dscf-msgnav-branchrail";
 			rail.style.width = `${railWidth}px`;
-			rail.innerHTML = branchLinesMarkup(nodes, model);
-			nodes.forEach((node) => {
+			rail.innerHTML = branchLinesMarkup(nodes, model, height);
+			const parts = [rail];
+			visibleNodes.forEach((node) => {
 				const key = messageKey(node.id);
 				const off = !model.pathSet.has(node.id);
 				const dot = document.createElement("span");
@@ -3139,25 +3139,29 @@
 				rail.appendChild(dot);
 				rows.push(dot);
 			});
-			const primary = nodes.find((node) => model.pathSet.has(node.id)) || nodes[0];
-			const textBox = document.createElement("div");
-			textBox.className = "dscf-msgnav-branchtext";
-			const cell = document.createElement("div");
-			fillBranchCell(cell, primary, model);
-			textBox.appendChild(cell);
-			rows.push(cell);
-			rowsByKey.set(messageKey(primary.id), cell);
-			const hit = document.createElement("span");
-			hit.className = "dscf-msgnav-branchhit";
-			const line = document.createElement("span");
-			line.className = "dscf-msgnav-line";
-			hit.append(line);
-			hit.onclick = (event) => {
-				event.stopPropagation();
-				if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
-				else switchToBranch(primary);
-			};
-			row.append(rail, textBox, hit);
+			if (expandedRow) {
+				const primary = visibleNodes.find((node) => model.pathSet.has(node.id)) || visibleNodes[0];
+				const textBox = document.createElement("div");
+				textBox.className = "dscf-msgnav-branchtext";
+				const cell = document.createElement("div");
+				fillBranchCell(cell, primary, model);
+				textBox.appendChild(cell);
+				rows.push(cell);
+				rowsByKey.set(messageKey(primary.id), cell);
+				parts.push(textBox);
+				const hit = document.createElement("span");
+				hit.className = "dscf-msgnav-branchhit";
+				const line = document.createElement("span");
+				line.className = "dscf-msgnav-line";
+				hit.append(line);
+				hit.onclick = (event) => {
+					event.stopPropagation();
+					if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
+					else switchToBranch(primary);
+				};
+				parts.push(hit);
+			}
+			row.append(...parts);
 			return row;
 		});
 		const scrollTop = state.list.scrollTop;
@@ -3178,19 +3182,16 @@
 		state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 	}
 	function setBranchExpanded(questionId, expanded) {
+		if (expanded === state.branchExpanded.has(questionId)) return;
 		if (expanded) state.branchExpanded.add(questionId);
 		else state.branchExpanded.delete(questionId);
-		state.list?.querySelectorAll(".dscf-msgnav-branchcell").forEach((cell) => {
-			if (cell.dataset.owner && cell.dataset.owner === questionId) cell.classList.toggle("is-answer-collapsed", !expanded);
-		});
-		state.rowsByKey.get(messageKey(questionId))?.classList.toggle("is-expanded", expanded);
+		if (state.branch?.hasBranches) renderItems();
 	}
 	function fillBranchCell(cell, node, model) {
 		const key = messageKey(node.id);
 		const off = !model.pathSet.has(node.id);
 		const isAnswer = node.role === "ASSISTANT";
-		const expanded = !isAnswer || node.parentId != null && state.branchExpanded.has(node.parentId);
-		cell.className = "dscf-msgnav-item dscf-msgnav-branchcell" + (isAnswer ? " is-sub" : "") + (off ? " is-off" : "") + (isAnswer && !expanded ? " is-answer-collapsed" : "") + (!isAnswer && state.branchExpanded.has(node.id) ? " is-expanded" : "");
+		cell.className = "dscf-msgnav-item dscf-msgnav-branchcell" + (isAnswer ? " is-sub" : "") + (off ? " is-off" : "") + (!isAnswer && state.branchExpanded.has(node.id) ? " is-expanded" : "");
 		cell.classList.toggle("is-active", key === state.activeKey);
 		cell.dataset.key = key;
 		cell.dataset.messageId = node.id;

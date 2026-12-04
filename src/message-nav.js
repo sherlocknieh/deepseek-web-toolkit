@@ -1154,6 +1154,8 @@ function buildBranchModel(chatId, data, previous) {
 // 同一分叉点的兄弟版本落在同一行、各占一列，不再一前一后错开；
 // 每棵子树占一段连续列，第一个孩子接父列，其余孩子紧挨着向右排。
 const BRANCH_ROW_H = 34;
+// 折叠的回答只留一条细线，圆点和正文都收起来
+const BRANCH_FOLDED_H = 12;
 const BRANCH_TOP = 9;
 // 圆点车道窄，文字只占右侧一列：兄弟圆点并排，但正文不要跟着分成多列
 const BRANCH_LANE = 14;
@@ -1226,10 +1228,10 @@ function buildBranchRows(model) {
 
 // 一行里的所有分叉线：子节点从父车道在顶部窄带里拐到自己的车道，再竖直到圆点；
 // 有孩子的节点圆点下方继续画竖线，交给下一行接上。圆点本身用 HTML 画，便于单独接点击
-function branchLinesMarkup(nodes, model) {
+function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
     const width = model.laneCount * BRANCH_LANE;
-    const height = BRANCH_ROW_H;
-    const dotY = BRANCH_TOP + (height - BRANCH_TOP) / 2;
+    const top = Math.min(BRANCH_TOP, height / 2);
+    const dotY = top + (height - top) / 2;
     const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
     const parts = [];
 
@@ -1245,8 +1247,8 @@ function branchLinesMarkup(nodes, model) {
                 parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
             } else {
                 parts.push(`<path class="dscf-branch-line" d="M${px} 0`
-                    + ` C${px} ${BRANCH_TOP * 0.8} ${cx} ${BRANCH_TOP * 0.2} ${cx} ${BRANCH_TOP}`
-                    + ` L${cx} ${BRANCH_TOP} L${cx} ${dotY}"/>`);
+                    + ` C${px} ${top * 0.8} ${cx} ${top * 0.2} ${cx} ${top}`
+                    + ` L${cx} ${top} L${cx} ${dotY}"/>`);
             }
         }
         if (node.children.length) {
@@ -1337,22 +1339,32 @@ function renderBranchRows() {
     rootRow.append(rootRail, rootTextBox, rootHit);
     rows.push(rootDot, rootCell);
 
+    // 回答所属提问没展开时，这一行只留一条细线：圆点、正文、右侧横线一起折叠
+    const isVisible = node => node.role === 'USER'
+        || (node.parentId != null && state.branchExpanded.has(node.parentId));
+
     const rowEls = model.rows.map((nodes, depth) => {
+        const visibleNodes = nodes.filter(isVisible);
+        const expandedRow = visibleNodes.length > 0;
+        const height = expandedRow ? BRANCH_ROW_H : BRANCH_FOLDED_H;
+
         const row = document.createElement('div');
         row.className = 'dscf-msgnav-branchrow';
         row.dataset.depth = depth;
+        row.classList.toggle('is-folded', !expandedRow);
         row.classList.toggle('is-active-row',
-            nodes.some(node => messageKey(node.id) === state.activeKey));
+            visibleNodes.some(node => messageKey(node.id) === state.activeKey));
         row.style.width = `${panelWidth}px`;
-        row.style.height = `${BRANCH_ROW_H}px`;
+        row.style.height = `${height}px`;
 
         // 左侧窄车道：竖线画在 SVG 里，圆点用 HTML 铺在车道上，单独接点击
         const rail = document.createElement('div');
         rail.className = 'dscf-msgnav-branchrail';
         rail.style.width = `${railWidth}px`;
-        rail.innerHTML = branchLinesMarkup(nodes, model);
+        rail.innerHTML = branchLinesMarkup(nodes, model, height);
+        const parts = [rail];
 
-        nodes.forEach(node => {
+        visibleNodes.forEach(node => {
             const key = messageKey(node.id);
             const off = !model.pathSet.has(node.id);
             const dot = document.createElement('span');
@@ -1381,28 +1393,32 @@ function renderBranchRows() {
         });
 
         // 右侧单列正文：优先当前路径，当前路径已结束时退回这一行第一条
-        const primary = nodes.find(node => model.pathSet.has(node.id)) || nodes[0];
-        const textBox = document.createElement('div');
-        textBox.className = 'dscf-msgnav-branchtext';
-        const cell = document.createElement('div');
-        fillBranchCell(cell, primary, model);
-        textBox.appendChild(cell);
-        rows.push(cell);
-        rowsByKey.set(messageKey(primary.id), cell);
+        if (expandedRow) {
+            const primary = visibleNodes.find(node => model.pathSet.has(node.id)) || visibleNodes[0];
+            const textBox = document.createElement('div');
+            textBox.className = 'dscf-msgnav-branchtext';
+            const cell = document.createElement('div');
+            fillBranchCell(cell, primary, model);
+            textBox.appendChild(cell);
+            rows.push(cell);
+            rowsByKey.set(messageKey(primary.id), cell);
+            parts.push(textBox);
 
-        // 右侧横线的命中条：收起时整块面板不接事件，只有这一小条重新打开命中
-        const hit = document.createElement('span');
-        hit.className = 'dscf-msgnav-branchhit';
-        const line = document.createElement('span');
-        line.className = 'dscf-msgnav-line';
-        hit.append(line);
-        hit.onclick = event => {
-            event.stopPropagation();
-            if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
-            else switchToBranch(primary);
-        };
+            // 右侧横线的命中条：收起时整块面板不接事件，只有这一小条重新打开命中
+            const hit = document.createElement('span');
+            hit.className = 'dscf-msgnav-branchhit';
+            const line = document.createElement('span');
+            line.className = 'dscf-msgnav-line';
+            hit.append(line);
+            hit.onclick = event => {
+                event.stopPropagation();
+                if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
+                else switchToBranch(primary);
+            };
+            parts.push(hit);
+        }
 
-        row.append(rail, textBox, hit);
+        row.append(...parts);
         return row;
     });
 
@@ -1429,19 +1445,15 @@ function revealActiveRow() {
     state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 }
 
-// 回答正文默认折叠：只保留圆点和提问文字；展开某条提问后，它的回答正文才出现
+// 回答默认折叠：圆点、正文、右侧横线都收起，只留一条细线；
+// 展开某条提问后重画分支图，让这一问的回答行恢复成完整高度
 function setBranchExpanded(questionId, expanded) {
+    const has = state.branchExpanded.has(questionId);
+    if (expanded === has) return;
     if (expanded) state.branchExpanded.add(questionId);
     else state.branchExpanded.delete(questionId);
 
-    state.list?.querySelectorAll('.dscf-msgnav-branchcell').forEach(cell => {
-        if (cell.dataset.owner && cell.dataset.owner === questionId) {
-            cell.classList.toggle('is-answer-collapsed', !expanded);
-        }
-    });
-
-    const questionCell = state.rowsByKey.get(messageKey(questionId));
-    questionCell?.classList.toggle('is-expanded', expanded);
+    if (state.branch?.hasBranches) renderItems();
 }
 
 // 右侧单列正文格子：提问可展开/折叠回答；回答默认折叠，点它跳转或切换分支
@@ -1449,12 +1461,10 @@ function fillBranchCell(cell, node, model) {
     const key = messageKey(node.id);
     const off = !model.pathSet.has(node.id);
     const isAnswer = node.role === 'ASSISTANT';
-    const expanded = !isAnswer || (node.parentId != null && state.branchExpanded.has(node.parentId));
 
     cell.className = 'dscf-msgnav-item dscf-msgnav-branchcell'
         + (isAnswer ? ' is-sub' : '')
         + (off ? ' is-off' : '')
-        + (isAnswer && !expanded ? ' is-answer-collapsed' : '')
         + (!isAnswer && state.branchExpanded.has(node.id) ? ' is-expanded' : '');
     cell.classList.toggle('is-active', key === state.activeKey);
     cell.dataset.key = key;
