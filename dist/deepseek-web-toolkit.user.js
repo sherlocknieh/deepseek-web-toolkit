@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1434
+// @version      2026.12.04.1440
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -673,11 +673,10 @@
             stroke-width: 1.4;
         }
 
-        /* 选中节点到根的路径：整段连线一起变品牌色 */
+        /* 选中节点到根的路径：只换颜色，线宽与普通线一致，避免叠加变粗 */
         .dscf-branch-line.is-path {
             stroke: var(--dscf-nav-active);
             stroke-opacity: 0.9;
-            stroke-width: 1.8;
         }
 
         /* 车道圆点：兄弟版本在同一行里各自占一个窄车道，只有圆点并排，文字留给右侧单列 */
@@ -3046,12 +3045,13 @@
 		state.list.querySelectorAll("[data-path-down]").forEach((line) => {
 			line.classList.toggle("is-path", highlight.has(line.dataset.pathDown) && line.dataset.pathDown !== activeId);
 		});
-		state.list.querySelectorAll("[data-path-edge]").forEach((line) => {
-			const [from, to] = line.dataset.pathEdge.split(">");
-			line.classList.toggle("is-path", highlight.has(from) && highlight.has(to));
-		});
-		state.list.querySelectorAll("[data-path-root]").forEach((line) => {
-			line.classList.toggle("is-path", highlight.has(line.dataset.pathRoot));
+		new Set(Array.from(state.list.querySelectorAll("[data-fork-owner]")).map((line) => line.dataset.forkOwner)).forEach((owner) => {
+			const segments = Array.from(state.list.querySelectorAll(`[data-fork-owner="${owner}"]`));
+			const pathSegment = segments.find((segment) => highlight.has(segment.dataset.forkChild));
+			const pathLane = pathSegment ? Number(pathSegment.dataset.forkEnd) : null;
+			segments.forEach((segment) => {
+				segment.classList.toggle("is-path", pathLane != null && Number(segment.dataset.forkEnd) <= pathLane);
+			});
 		});
 		const anyRootOnPath = (state.branch?.rootsOrdered || []).some((root) => highlight.has(root.id));
 		state.list.querySelectorAll("[data-path-root-shared]").forEach((line) => {
@@ -3084,12 +3084,15 @@
 			if (!children.length) continue;
 			const downClass = onPath && node.id !== activeId ? "dscf-branch-line is-path" : "dscf-branch-line";
 			parts.push(`<line class="${downClass}" data-path-down="${node.id}" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
-			for (const child of children) {
-				const tx = x(child.lane);
-				if (tx !== cx) {
-					const edgeClass = onPath && highlight.has(child.id) ? "dscf-branch-line is-path" : "dscf-branch-line";
-					parts.push(`<line class="${edgeClass}" data-path-edge="${node.id}>${child.id}" x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
-				}
+			const pathLane = children.find((child) => highlight?.has(child.id))?.lane ?? null;
+			let prev = node.lane;
+			for (const child of children.slice().sort((a, b) => a.lane - b.lane)) {
+				if (child.lane <= prev) continue;
+				const start = x(prev);
+				const end = x(child.lane);
+				const segClass = pathLane != null && child.lane <= pathLane ? "dscf-branch-line is-path" : "dscf-branch-line";
+				parts.push(`<line class="${segClass}" data-fork-owner="${node.id}" data-fork-child="${child.id}" data-fork-end="${child.lane}" x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
+				prev = child.lane;
 			}
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
@@ -3102,11 +3105,15 @@
 		const start = x(0);
 		const roots = model.rootsOrdered || [];
 		const parts = [`<line class="${roots.some((root) => highlight?.has(root.id)) ? "dscf-branch-line is-path" : "dscf-branch-line"}" data-path-root-shared="1" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`];
-		for (const root of roots) {
-			if (root.lane === 0) continue;
+		const pathRoot = roots.find((root) => highlight?.has(root.id));
+		const pathLane = pathRoot ? pathRoot.lane : null;
+		let prev = 0;
+		for (const root of roots.slice().sort((a, b) => a.lane - b.lane)) {
+			if (root.lane <= prev) continue;
 			const end = x(root.lane);
-			const edgeClass = highlight?.has(root.id) ? "dscf-branch-line is-path" : "dscf-branch-line";
-			parts.push(`<line class="${edgeClass}" data-path-root="${root.id}" x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
+			const segClass = pathLane != null && root.lane <= pathLane ? "dscf-branch-line is-path" : "dscf-branch-line";
+			parts.push(`<line class="${segClass}" data-fork-owner="__root__" data-fork-child="${root.id}" data-fork-end="${root.lane}" x1="${x(prev)}" y1="${height}" x2="${end}" y2="${height}"/>`);
+			prev = root.lane;
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}

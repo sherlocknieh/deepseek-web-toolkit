@@ -1240,13 +1240,20 @@ function syncPathLines(highlight, activeId) {
         line.classList.toggle('is-path',
             highlight.has(line.dataset.pathDown) && line.dataset.pathDown !== activeId);
     });
-    state.list.querySelectorAll('[data-path-edge]').forEach(line => {
-        const [from, to] = line.dataset.pathEdge.split('>');
-        line.classList.toggle('is-path', highlight.has(from) && highlight.has(to));
+    // 横向分叉是一段段相邻短线：找到该分叉上路径经过的那个孩子车道，
+    // 只把从父车道到它的这些短段点亮，避免整段重复叠加
+    const owners = new Set(Array.from(state.list.querySelectorAll('[data-fork-owner]'))
+        .map(line => line.dataset.forkOwner));
+    owners.forEach(owner => {
+        const segments = Array.from(state.list.querySelectorAll(`[data-fork-owner="${owner}"]`));
+        const pathSegment = segments.find(segment => highlight.has(segment.dataset.forkChild));
+        const pathLane = pathSegment ? Number(pathSegment.dataset.forkEnd) : null;
+        segments.forEach(segment => {
+            segment.classList.toggle('is-path',
+                pathLane != null && Number(segment.dataset.forkEnd) <= pathLane);
+        });
     });
-    state.list.querySelectorAll('[data-path-root]').forEach(line => {
-        line.classList.toggle('is-path', highlight.has(line.dataset.pathRoot));
-    });
+
     const roots = state.branch?.rootsOrdered || [];
     const anyRootOnPath = roots.some(root => highlight.has(root.id));
     state.list.querySelectorAll('[data-path-root-shared]').forEach(line => {
@@ -1303,15 +1310,22 @@ function branchLinesMarkup(nodes, model, height, renderedDepths, highlight, acti
             : 'dscf-branch-line';
         parts.push(`<line class="${downClass}" data-path-down="${node.id}"`
             + ` x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
-        for (const child of children) {
-            const tx = x(child.lane);
-            if (tx !== cx) {
-                const edgeClass = onPath && highlight.has(child.id)
-                    ? 'dscf-branch-line is-path'
-                    : 'dscf-branch-line';
-                parts.push(`<line class="${edgeClass}" data-path-edge="${node.id}>${child.id}"`
-                    + ` x1="${cx}" y1="${height}" x2="${tx}" y2="${height}"/>`);
-            }
+
+        // 横向线拆成相邻但不重叠的短段：从父车道逐段接到每个孩子车道，
+        // 避免多个兄弟从同一个起点重复画线，叠加出更深的颜色或更粗的线
+        const pathLane = children.find(child => highlight?.has(child.id))?.lane ?? null;
+        let prev = node.lane;
+        for (const child of children.slice().sort((a, b) => a.lane - b.lane)) {
+            if (child.lane <= prev) continue;
+            const start = x(prev);
+            const end = x(child.lane);
+            const segClass = pathLane != null && child.lane <= pathLane
+                ? 'dscf-branch-line is-path'
+                : 'dscf-branch-line';
+            parts.push(`<line class="${segClass}" data-fork-owner="${node.id}"`
+                + ` data-fork-child="${child.id}" data-fork-end="${child.lane}"`
+                + ` x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
+            prev = child.lane;
         }
     }
 
@@ -1339,15 +1353,20 @@ function branchRootLinesMarkup(model, highlight) {
             + ` x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`
     ];
 
-    for (const root of roots) {
-        if (root.lane === 0) continue;
+    // 和下面各行一致：横向拆成相邻但不重叠的短段，避免多个根从同一处起笔时叠加
+    const pathRoot = roots.find(root => highlight?.has(root.id));
+    const pathLane = pathRoot ? pathRoot.lane : null;
+    let prev = 0;
+    for (const root of roots.slice().sort((a, b) => a.lane - b.lane)) {
+        if (root.lane <= prev) continue;
         const end = x(root.lane);
-        const edgeClass = highlight?.has(root.id)
+        const segClass = pathLane != null && root.lane <= pathLane
             ? 'dscf-branch-line is-path'
             : 'dscf-branch-line';
-        // 和下面各行一致：先竖直到行底，再在行底横向分到各根车道
-        parts.push(`<line class="${edgeClass}" data-path-root="${root.id}"`
-            + ` x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
+        parts.push(`<line class="${segClass}" data-fork-owner="__root__"`
+            + ` data-fork-child="${root.id}" data-fork-end="${root.lane}"`
+            + ` x1="${x(prev)}" y1="${height}" x2="${end}" y2="${height}"/>`);
+        prev = root.lane;
     }
 
     return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}"`
