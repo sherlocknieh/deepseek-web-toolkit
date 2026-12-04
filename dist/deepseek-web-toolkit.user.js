@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1419
+// @version      2026.12.04.1420
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -748,6 +748,11 @@
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
+        }
+
+        /* 展开的回答是提问的子条目：正文整体缩进一级，字号也小一档 */
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+            padding-left: 36px;
         }
 
         .dscf-msgnav-branchcell.is-sub .dscf-msgnav-text {

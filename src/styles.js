@@ -664,6 +664,11 @@ export function addCSSClass() {
             text-overflow: ellipsis;
         }
 
+        /* 展开的回答是提问的子条目：正文整体缩进一级，字号也小一档 */
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+            padding-left: 36px;
+        }
+
         .dscf-msgnav-branchcell.is-sub .dscf-msgnav-text {
             font-size: 11.5px;
         }
