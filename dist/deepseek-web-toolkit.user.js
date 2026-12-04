@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1345
+// @version      2026.12.04.1349
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -606,12 +606,26 @@
             overflow-x: auto;
         }
 
-        /* 一个深度一行；列宽由 JS 写进 --dscf-branch-col，右边留出收起时的横线 */
+        /* 一个深度一行：左边窄车道只放兄弟圆点，右边一列放正文 */
         .dscf-msgnav-branchrow {
             position: relative;
-            display: grid;
-            grid-template-columns: repeat(var(--dscf-branch-cols), var(--dscf-branch-col));
+            display: flex;
             align-items: stretch;
+            box-sizing: border-box;
+        }
+
+        .dscf-msgnav-branchrail {
+            position: relative;
+            flex: 0 0 auto;
+            height: 100%;
+        }
+
+        .dscf-msgnav-branchtext {
+            position: relative;
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 100%;
+            padding-right: 18px;
             box-sizing: border-box;
         }
 
@@ -654,37 +668,55 @@
 
         .dscf-branch-line {
             fill: none;
-            stroke: var(--dscf-nav-line);
-            stroke-width: 1.2;
-        }
-
-        .dscf-branch-dot {
-            fill: var(--dscf-nav-solid);
-            stroke: var(--dscf-nav-line);
+            stroke: var(--dscf-nav-title);
+            stroke-opacity: 0.6;
             stroke-width: 1.4;
         }
 
+        /* 车道圆点：兄弟版本在同一行里各自占一个窄车道，只有圆点并排，文字留给右侧单列 */
+        .dscf-branchdot {
+            position: absolute;
+            top: 50%;
+            width: 8px;
+            height: 8px;
+            margin: -4px 0 0 -4px;
+            border: 1.5px solid var(--dscf-nav-line);
+            border-radius: 50%;
+            background-color: var(--dscf-nav-solid);
+            box-sizing: border-box;
+            opacity: 0;
+            pointer-events: none;
+            cursor: pointer;
+            transition: opacity 0.18s ease, border-color 0.2s ease,
+                background-color 0.2s ease, transform 0.2s ease;
+        }
+
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-branchdot {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
         /* 提问是实心品牌色节点，回答是空心节点；当前路径以外的分支整体变淡 */
-        .dscf-branch-dot:not(.is-off) {
-            stroke: var(--dscf-nav-active);
+        .dscf-branchdot.is-user {
+            background-color: var(--dscf-nav-active);
+            border-color: var(--dscf-nav-active);
         }
 
-        .dscf-branch-dot.is-user {
-            fill: var(--dscf-nav-active);
-            stroke: var(--dscf-nav-active);
+        .dscf-branchdot.is-off {
+            background-color: var(--dscf-nav-solid);
+            border-color: var(--dscf-nav-line);
         }
 
-        .dscf-branch-dot.is-off {
-            fill: var(--dscf-nav-solid);
-            stroke: var(--dscf-nav-line);
+        .dscf-branchdot.is-user.is-off {
+            background-color: var(--dscf-nav-solid);
+            border-color: var(--dscf-nav-active);
         }
 
-        .dscf-branch-dot.is-user.is-off {
-            fill: var(--dscf-nav-solid);
-            stroke: var(--dscf-nav-active);
+        .dscf-branchdot.is-active {
+            transform: scale(1.3);
         }
 
-        /* 车道里的消息格子：圆点画在格子左缘，正文从圆点右侧开始 */
+        /* 右侧单列正文：圆点在左车道，正文从车道右侧开始 */
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell,
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
             height: 100%;
@@ -692,7 +724,7 @@
             display: flex;
             align-items: center;
             justify-content: flex-start;
-            padding: 0 4px 0 22px;
+            padding: 0 4px 0 8px;
             box-sizing: border-box;
         }
 
@@ -2923,11 +2955,8 @@
 	}
 	var BRANCH_ROW_H = 34;
 	var BRANCH_TOP = 9;
-	function branchColumnWidth(lanes) {
-		const base = lanes <= 2 ? 200 : lanes <= 4 ? 150 : 118;
-		const fit = Math.floor((Math.max(260, window.innerWidth - 32) - 20) / Math.max(1, lanes));
-		return Math.max(92, Math.min(base, fit));
-	}
+	var BRANCH_LANE = 14;
+	var BRANCH_TEXT = 240;
 	function buildBranchRows(model) {
 		const path = selectedPath(model);
 		const pathSet = new Set(path.map((node) => node.id));
@@ -2975,13 +3004,12 @@
 		model.currentId = path[path.length - 1]?.id || null;
 		model.rows = rows;
 		model.laneCount = Math.max(1, lastDepth.length);
-		model.colWidth = branchColumnWidth(model.laneCount);
 	}
-	function branchLinesMarkup(nodes, model, col) {
-		const width = model.laneCount * col;
+	function branchLinesMarkup(nodes, model) {
+		const width = model.laneCount * BRANCH_LANE;
 		const height = BRANCH_ROW_H;
 		const dotY = 21.5;
-		const x = (lane) => lane * col + 12;
+		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
 		const parts = [];
 		for (const node of nodes) {
 			const cx = x(node.lane);
@@ -2989,25 +3017,21 @@
 			if (parent && parent.depth === node.depth - 1) {
 				const px = x(parent.lane);
 				if (px === cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${BRANCH_TOP * .8} ${cx} ${BRANCH_TOP * .2} ${cx} ${BRANCH_TOP} L${cx} ${dotY}"/>`);
+				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${BRANCH_TOP * .8} ${cx} ${BRANCH_TOP * .2} ${cx} ${BRANCH_TOP} L${cx} ${BRANCH_TOP} L${cx} ${dotY}"/>`);
 			}
 			if (node.children.length) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
-			const off = model.pathSet.has(node.id) ? "" : " is-off";
-			const role = node.role === "USER" ? " is-user" : "";
-			parts.push(`<circle class="dscf-branch-dot${role}${off}" cx="${cx}" cy="${dotY}" r="3.5"/>`);
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}
 	function renderBranchRows() {
 		ensureDom();
 		const model = state.branch;
-		const col = model.colWidth = branchColumnWidth(model.laneCount);
-		const contentWidth = model.laneCount * col;
-		const panelWidth = Math.max(320, contentWidth);
+		const railWidth = model.laneCount * BRANCH_LANE;
+		const panelWidth = Math.max(300, railWidth + BRANCH_TEXT);
 		state.card.style.flex = `0 0 ${panelWidth}px`;
 		state.card.style.maxWidth = "calc(100vw - 32px)";
-		const cells = [];
-		const cellsByKey = new Map();
+		const rows = [];
+		const rowsByKey = new Map();
 		const rowEls = model.rows.map((nodes, depth) => {
 			const row = document.createElement("div");
 			row.className = "dscf-msgnav-branchrow";
@@ -3015,17 +3039,36 @@
 			row.classList.toggle("is-active-row", nodes.some((node) => messageKey(node.id) === state.activeKey));
 			row.style.width = `${panelWidth}px`;
 			row.style.height = `${BRANCH_ROW_H}px`;
-			row.style.setProperty("--dscf-branch-col", `${col}px`);
-			row.style.setProperty("--dscf-branch-cols", model.laneCount);
-			row.innerHTML = branchLinesMarkup(nodes, model, col);
+			const rail = document.createElement("div");
+			rail.className = "dscf-msgnav-branchrail";
+			rail.style.width = `${railWidth}px`;
+			rail.innerHTML = branchLinesMarkup(nodes, model);
 			nodes.forEach((node) => {
 				const key = messageKey(node.id);
-				const cell = document.createElement("div");
-				fillBranchCell(cell, node, model);
-				row.appendChild(cell);
-				cells.push(cell);
-				cellsByKey.set(key, cell);
+				const off = !model.pathSet.has(node.id);
+				const dot = document.createElement("span");
+				dot.className = "dscf-branchdot" + (node.role === "USER" ? " is-user" : "") + (off ? " is-off" : "");
+				dot.classList.toggle("is-active", key === state.activeKey);
+				dot.dataset.key = key;
+				dot.dataset.messageId = node.id;
+				dot.style.left = `${node.lane * BRANCH_LANE + BRANCH_LANE / 2}px`;
+				dot.title = node.text || "";
+				dot.onclick = (event) => {
+					event.stopPropagation();
+					if (off) switchToBranch(node);
+					else jumpToBranchNode(node);
+				};
+				rail.appendChild(dot);
+				rows.push(dot);
 			});
+			const primary = nodes.find((node) => model.pathSet.has(node.id)) || nodes[0];
+			const textBox = document.createElement("div");
+			textBox.className = "dscf-msgnav-branchtext";
+			const cell = document.createElement("div");
+			fillBranchCell(cell, primary, model);
+			textBox.appendChild(cell);
+			rows.push(cell);
+			rowsByKey.set(messageKey(primary.id), cell);
 			const hit = document.createElement("span");
 			hit.className = "dscf-msgnav-branchhit";
 			const line = document.createElement("span");
@@ -3033,12 +3076,10 @@
 			hit.append(line);
 			hit.onclick = (event) => {
 				event.stopPropagation();
-				const node = nodes.find((item) => model.pathSet.has(item.id)) || nodes[0];
-				if (!node) return;
-				if (model.pathSet.has(node.id)) jumpToBranchNode(node);
-				else switchToBranch(node);
+				if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
+				else switchToBranch(primary);
 			};
-			row.appendChild(hit);
+			row.append(rail, textBox, hit);
 			return row;
 		});
 		const scrollTop = state.list.scrollTop;
@@ -3046,8 +3087,8 @@
 		state.list.replaceChildren(...rowEls);
 		state.list.scrollTop = scrollTop;
 		state.list.scrollLeft = scrollLeft;
-		state.rows = cells;
-		state.rowsByKey = cellsByKey;
+		state.rows = rows;
+		state.rowsByKey = rowsByKey;
 		state.groups = [];
 		state.groupsByKey = new Map();
 		state.root.classList.add("is-branch");
@@ -3065,7 +3106,6 @@
 		cell.classList.toggle("is-active", key === state.activeKey);
 		cell.dataset.key = key;
 		cell.dataset.messageId = node.id;
-		cell.style.gridColumn = String(node.lane + 1);
 		const icon = document.createElement("span");
 		icon.className = "dscf-msgnav-icon";
 		icon.setAttribute("aria-hidden", "true");

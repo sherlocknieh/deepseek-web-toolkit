@@ -520,12 +520,26 @@ export function addCSSClass() {
             overflow-x: auto;
         }
 
-        /* 一个深度一行；列宽由 JS 写进 --dscf-branch-col，右边留出收起时的横线 */
+        /* 一个深度一行：左边窄车道只放兄弟圆点，右边一列放正文 */
         .dscf-msgnav-branchrow {
             position: relative;
-            display: grid;
-            grid-template-columns: repeat(var(--dscf-branch-cols), var(--dscf-branch-col));
+            display: flex;
             align-items: stretch;
+            box-sizing: border-box;
+        }
+
+        .dscf-msgnav-branchrail {
+            position: relative;
+            flex: 0 0 auto;
+            height: 100%;
+        }
+
+        .dscf-msgnav-branchtext {
+            position: relative;
+            flex: 1 1 auto;
+            min-width: 0;
+            height: 100%;
+            padding-right: 18px;
             box-sizing: border-box;
         }
 
@@ -568,37 +582,55 @@ export function addCSSClass() {
 
         .dscf-branch-line {
             fill: none;
-            stroke: var(--dscf-nav-line);
-            stroke-width: 1.2;
-        }
-
-        .dscf-branch-dot {
-            fill: var(--dscf-nav-solid);
-            stroke: var(--dscf-nav-line);
+            stroke: var(--dscf-nav-title);
+            stroke-opacity: 0.6;
             stroke-width: 1.4;
         }
 
+        /* 车道圆点：兄弟版本在同一行里各自占一个窄车道，只有圆点并排，文字留给右侧单列 */
+        .dscf-branchdot {
+            position: absolute;
+            top: 50%;
+            width: 8px;
+            height: 8px;
+            margin: -4px 0 0 -4px;
+            border: 1.5px solid var(--dscf-nav-line);
+            border-radius: 50%;
+            background-color: var(--dscf-nav-solid);
+            box-sizing: border-box;
+            opacity: 0;
+            pointer-events: none;
+            cursor: pointer;
+            transition: opacity 0.18s ease, border-color 0.2s ease,
+                background-color 0.2s ease, transform 0.2s ease;
+        }
+
+        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-branchdot {
+            opacity: 1;
+            pointer-events: auto;
+        }
+
         /* 提问是实心品牌色节点，回答是空心节点；当前路径以外的分支整体变淡 */
-        .dscf-branch-dot:not(.is-off) {
-            stroke: var(--dscf-nav-active);
+        .dscf-branchdot.is-user {
+            background-color: var(--dscf-nav-active);
+            border-color: var(--dscf-nav-active);
         }
 
-        .dscf-branch-dot.is-user {
-            fill: var(--dscf-nav-active);
-            stroke: var(--dscf-nav-active);
+        .dscf-branchdot.is-off {
+            background-color: var(--dscf-nav-solid);
+            border-color: var(--dscf-nav-line);
         }
 
-        .dscf-branch-dot.is-off {
-            fill: var(--dscf-nav-solid);
-            stroke: var(--dscf-nav-line);
+        .dscf-branchdot.is-user.is-off {
+            background-color: var(--dscf-nav-solid);
+            border-color: var(--dscf-nav-active);
         }
 
-        .dscf-branch-dot.is-user.is-off {
-            fill: var(--dscf-nav-solid);
-            stroke: var(--dscf-nav-active);
+        .dscf-branchdot.is-active {
+            transform: scale(1.3);
         }
 
-        /* 车道里的消息格子：圆点画在格子左缘，正文从圆点右侧开始 */
+        /* 右侧单列正文：圆点在左车道，正文从车道右侧开始 */
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell,
         .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
             height: 100%;
@@ -606,7 +638,7 @@ export function addCSSClass() {
             display: flex;
             align-items: center;
             justify-content: flex-start;
-            padding: 0 4px 0 22px;
+            padding: 0 4px 0 8px;
             box-sizing: border-box;
         }
 

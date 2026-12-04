@@ -1146,13 +1146,9 @@ function orderChildren(node, pathSet) {
 // 每棵子树占一段连续列，第一个孩子接父列，其余孩子紧挨着向右排。
 const BRANCH_ROW_H = 34;
 const BRANCH_TOP = 9;
-
-// 列宽随车道数收缩：兄弟少时留足文字，分支多时优先保证一屏放得下
-function branchColumnWidth(lanes) {
-    const base = lanes <= 2 ? 200 : (lanes <= 4 ? 150 : 118);
-    const fit = Math.floor((Math.max(260, window.innerWidth - 32) - 20) / Math.max(1, lanes));
-    return Math.max(92, Math.min(base, fit));
-}
+// 圆点车道窄，文字只占右侧一列：兄弟圆点并排，但正文不要跟着分成多列
+const BRANCH_LANE = 14;
+const BRANCH_TEXT = 240;
 
 // 建行：每行是一个深度，行里按车道放节点。
 // 第一遍让每个节点的第一个孩子继承父车道（当前路径因此贴着主流）；
@@ -1215,16 +1211,15 @@ function buildBranchRows(model) {
     model.currentId = path[path.length - 1]?.id || null;
     model.rows = rows;
     model.laneCount = Math.max(1, lastDepth.length);
-    model.colWidth = branchColumnWidth(model.laneCount);
 }
 
 // 一行里的所有分叉线：子节点从父车道在顶部窄带里拐到自己的车道，再竖直到圆点；
-// 有孩子的节点圆点下方继续画竖线，交给下一行接上
-function branchLinesMarkup(nodes, model, col) {
-    const width = model.laneCount * col;
+// 有孩子的节点圆点下方继续画竖线，交给下一行接上。圆点本身用 HTML 画，便于单独接点击
+function branchLinesMarkup(nodes, model) {
+    const width = model.laneCount * BRANCH_LANE;
     const height = BRANCH_ROW_H;
     const dotY = BRANCH_TOP + (height - BRANCH_TOP) / 2;
-    const x = lane => lane * col + 12;
+    const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
     const parts = [];
 
     for (const node of nodes) {
@@ -1237,36 +1232,32 @@ function branchLinesMarkup(nodes, model, col) {
             } else {
                 parts.push(`<path class="dscf-branch-line" d="M${px} 0`
                     + ` C${px} ${BRANCH_TOP * 0.8} ${cx} ${BRANCH_TOP * 0.2} ${cx} ${BRANCH_TOP}`
-                    + ` L${cx} ${dotY}"/>`);
+                    + ` L${cx} ${BRANCH_TOP} L${cx} ${dotY}"/>`);
             }
         }
         if (node.children.length) {
             parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
         }
-        const off = model.pathSet.has(node.id) ? '' : ' is-off';
-        const role = node.role === 'USER' ? ' is-user' : '';
-        parts.push(`<circle class="dscf-branch-dot${role}${off}" cx="${cx}" cy="${dotY}" r="3.5"/>`);
     }
 
     return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}"`
         + ` viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
 }
 
-// 分支模式下的重画：一行一个深度，同一分叉的兄弟版本并排成多列。
-// 结构变化不频繁，直接重建整张网格；滚动位置和当前行高亮重新套回去
+// 分支模式下的重画：一行一个深度，同一分叉的兄弟版本只把**圆点**并排到各自车道；
+// 右侧始终只有一列正文，读当前路径（没有当前节点时退回这一行第一个分支）
 function renderBranchRows() {
     ensureDom();
     const model = state.branch;
-    const col = model.colWidth = branchColumnWidth(model.laneCount);
-    const contentWidth = model.laneCount * col;
-    const panelWidth = Math.max(320, contentWidth);
+    const railWidth = model.laneCount * BRANCH_LANE;
+    const panelWidth = Math.max(300, railWidth + BRANCH_TEXT);
 
     // 面板按车道数加宽；窄屏时由 CSS 的 max-width 夹住，条目区横向滚动
     state.card.style.flex = `0 0 ${panelWidth}px`;
     state.card.style.maxWidth = 'calc(100vw - 32px)';
 
-    const cells = [];
-    const cellsByKey = new Map();
+    const rows = [];
+    const rowsByKey = new Map();
     const rowEls = model.rows.map((nodes, depth) => {
         const row = document.createElement('div');
         row.className = 'dscf-msgnav-branchrow';
@@ -1275,21 +1266,45 @@ function renderBranchRows() {
             nodes.some(node => messageKey(node.id) === state.activeKey));
         row.style.width = `${panelWidth}px`;
         row.style.height = `${BRANCH_ROW_H}px`;
-        row.style.setProperty('--dscf-branch-col', `${col}px`);
-        row.style.setProperty('--dscf-branch-cols', model.laneCount);
-        row.innerHTML = branchLinesMarkup(nodes, model, col);
+
+        // 左侧窄车道：竖线画在 SVG 里，圆点用 HTML 铺在车道上，单独接点击
+        const rail = document.createElement('div');
+        rail.className = 'dscf-msgnav-branchrail';
+        rail.style.width = `${railWidth}px`;
+        rail.innerHTML = branchLinesMarkup(nodes, model);
 
         nodes.forEach(node => {
             const key = messageKey(node.id);
-            const cell = document.createElement('div');
-            fillBranchCell(cell, node, model);
-            row.appendChild(cell);
-            cells.push(cell);
-            cellsByKey.set(key, cell);
+            const off = !model.pathSet.has(node.id);
+            const dot = document.createElement('span');
+            dot.className = 'dscf-branchdot'
+                + (node.role === 'USER' ? ' is-user' : '')
+                + (off ? ' is-off' : '');
+            dot.classList.toggle('is-active', key === state.activeKey);
+            dot.dataset.key = key;
+            dot.dataset.messageId = node.id;
+            dot.style.left = `${node.lane * BRANCH_LANE + BRANCH_LANE / 2}px`;
+            dot.title = node.text || '';
+            dot.onclick = event => {
+                event.stopPropagation();
+                if (off) switchToBranch(node);
+                else jumpToBranchNode(node);
+            };
+            rail.appendChild(dot);
+            rows.push(dot);
         });
 
-        // 右侧横线的命中条：收起时整块面板不接事件，只有这一小条重新打开命中。
-        // 一行可能有多条分支，优先点当前路径上的节点，没有就切到这一行的第一条分支
+        // 右侧单列正文：优先当前路径，当前路径已结束时退回这一行第一条
+        const primary = nodes.find(node => model.pathSet.has(node.id)) || nodes[0];
+        const textBox = document.createElement('div');
+        textBox.className = 'dscf-msgnav-branchtext';
+        const cell = document.createElement('div');
+        fillBranchCell(cell, primary, model);
+        textBox.appendChild(cell);
+        rows.push(cell);
+        rowsByKey.set(messageKey(primary.id), cell);
+
+        // 右侧横线的命中条：收起时整块面板不接事件，只有这一小条重新打开命中
         const hit = document.createElement('span');
         hit.className = 'dscf-msgnav-branchhit';
         const line = document.createElement('span');
@@ -1297,13 +1312,11 @@ function renderBranchRows() {
         hit.append(line);
         hit.onclick = event => {
             event.stopPropagation();
-            const node = nodes.find(item => model.pathSet.has(item.id)) || nodes[0];
-            if (!node) return;
-            if (model.pathSet.has(node.id)) jumpToBranchNode(node);
-            else switchToBranch(node);
+            if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
+            else switchToBranch(primary);
         };
-        row.appendChild(hit);
 
+        row.append(rail, textBox, hit);
         return row;
     });
 
@@ -1313,8 +1326,8 @@ function renderBranchRows() {
     state.list.scrollTop = scrollTop;
     state.list.scrollLeft = scrollLeft;
 
-    state.rows = cells;
-    state.rowsByKey = cellsByKey;
+    state.rows = rows;
+    state.rowsByKey = rowsByKey;
     state.groups = [];
     state.groupsByKey = new Map();
     state.root.classList.add('is-branch');
@@ -1330,7 +1343,7 @@ function revealActiveRow() {
     state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 }
 
-// 单个消息格子：车道位置决定它排在第几列，点击跳转或切换分支
+// 右侧单列正文格子：点击跳转或切换分支
 function fillBranchCell(cell, node, model) {
     const key = messageKey(node.id);
     const off = !model.pathSet.has(node.id);
@@ -1341,7 +1354,6 @@ function fillBranchCell(cell, node, model) {
     cell.classList.toggle('is-active', key === state.activeKey);
     cell.dataset.key = key;
     cell.dataset.messageId = node.id;
-    cell.style.gridColumn = String(node.lane + 1);
 
     const icon = document.createElement('span');
     icon.className = 'dscf-msgnav-icon';
