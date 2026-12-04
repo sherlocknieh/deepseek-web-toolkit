@@ -1154,7 +1154,6 @@ function buildBranchModel(chatId, data, previous) {
 // 同一分叉点的兄弟版本落在同一行、各占一列，不再一前一后错开；
 // 每棵子树占一段连续列，第一个孩子接父列，其余孩子紧挨着向右排。
 const BRANCH_ROW_H = 34;
-const BRANCH_TOP = 9;
 // 圆点车道窄，文字只占右侧一列：兄弟圆点并排，但正文不要跟着分成多列
 const BRANCH_LANE = 14;
 const BRANCH_TEXT = 240;
@@ -1227,8 +1226,9 @@ function collectLineChildren(node, renderedDepths) {
 // 横向线都在父行底部，不会穿过同一行其他兄弟的圆点
 function branchLinesMarkup(nodes, model, height, renderedDepths) {
     const width = model.laneCount * BRANCH_LANE;
-    const top = Math.min(BRANCH_TOP, height / 2);
-    const dotY = top + (height - top) / 2;
+    // 圆点在行里的垂直中心（样式里 top:50%），线段端点必须落在同一个位置，
+    // 否则没有孩子的末节点会被竖线穿过后在圆点下方露出一小截
+    const dotY = height / 2;
     const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
     const parts = [];
 
@@ -1259,7 +1259,7 @@ function branchLinesMarkup(nodes, model, height, renderedDepths) {
 function branchRootLinesMarkup(model) {
     const width = model.laneCount * BRANCH_LANE;
     const height = BRANCH_ROW_H;
-    const dotY = BRANCH_TOP + (height - BRANCH_TOP) / 2;
+    const dotY = height / 2;
     const x = lane => lane * BRANCH_LANE + BRANCH_LANE / 2;
     const start = x(0);
     const parts = [

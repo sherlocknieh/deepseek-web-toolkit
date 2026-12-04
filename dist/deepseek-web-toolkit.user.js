@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1420
+// @version      2026.12.04.1423
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2977,7 +2977,6 @@
 		return model;
 	}
 	var BRANCH_ROW_H = 34;
-	var BRANCH_TOP = 9;
 	var BRANCH_LANE = 14;
 	var BRANCH_TEXT = 240;
 	function buildBranchRows(model) {
@@ -3024,8 +3023,7 @@
 	}
 	function branchLinesMarkup(nodes, model, height, renderedDepths) {
 		const width = model.laneCount * BRANCH_LANE;
-		const top = Math.min(BRANCH_TOP, height / 2);
-		const dotY = top + (height - top) / 2;
+		const dotY = height / 2;
 		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
 		const parts = [];
 		for (const node of nodes) {
@@ -3044,7 +3042,7 @@
 	function branchRootLinesMarkup(model) {
 		const width = model.laneCount * BRANCH_LANE;
 		const height = BRANCH_ROW_H;
-		const dotY = 21.5;
+		const dotY = height / 2;
 		const x = (lane) => lane * BRANCH_LANE + BRANCH_LANE / 2;
 		const start = x(0);
 		const parts = [`<line class="dscf-branch-line" x1="${start}" y1="${dotY}" x2="${start}" y2="${height}"/>`];
