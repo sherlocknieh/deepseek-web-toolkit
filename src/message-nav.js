@@ -1154,8 +1154,6 @@ function buildBranchModel(chatId, data, previous) {
 // 同一分叉点的兄弟版本落在同一行、各占一列，不再一前一后错开；
 // 每棵子树占一段连续列，第一个孩子接父列，其余孩子紧挨着向右排。
 const BRANCH_ROW_H = 34;
-// 折叠的回答只留一条细线，圆点和正文都收起来
-const BRANCH_FOLDED_H = 12;
 const BRANCH_TOP = 9;
 // 圆点车道窄，文字只占右侧一列：兄弟圆点并排，但正文不要跟着分成多列
 const BRANCH_LANE = 14;
@@ -1226,8 +1224,30 @@ function buildBranchRows(model) {
     model.laneCount = Math.max(1, lastDepth.length);
 }
 
-// 一行里的所有分叉线：子节点从父车道在顶部窄带里拐到自己的车道，再竖直到圆点；
-// 有孩子的节点圆点下方继续画竖线，交给下一行接上。圆点本身用 HTML 画，便于单独接点击
+// 节点是否可见：提问始终可见，回答要所属提问展开后才出现
+function isBranchNodeVisible(node) {
+    return node.role === 'USER'
+        || (node.parentId != null && state.branchExpanded.has(node.parentId));
+}
+
+// 最近的可见祖先：折叠的回答被整行移除，子提问的连线要跨过它直接接到上面的提问
+function nearestVisibleAncestor(node, model) {
+    let parent = node.parentId == null ? null : model.nodes.get(node.parentId);
+    while (parent && !isBranchNodeVisible(parent)) {
+        parent = parent.parentId == null ? null : model.nodes.get(parent.parentId);
+    }
+    return parent;
+}
+
+// 是否还有可见的后代：没有的话，提问下方的竖线也不该留下断头
+function hasVisibleDescendant(node, model) {
+    return node.children.some(child =>
+        isBranchNodeVisible(child) || hasVisibleDescendant(child, model));
+}
+
+// 一行里的所有分叉线：子节点从最近的可见祖先车道拐到自己的车道，再竖直到圆点；
+// 还有可见后代的节点圆点下方继续画竖线，交给下一可见行接上。
+// 折叠回答所在的行整行不渲染，所以它那一截连线也一起消失
 function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
     const width = model.laneCount * BRANCH_LANE;
     const top = Math.min(BRANCH_TOP, height / 2);
@@ -1237,12 +1257,12 @@ function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
 
     for (const node of nodes) {
         const cx = x(node.lane);
-        const parent = node.parentId == null ? null : model.nodes.get(node.parentId);
-        if (!parent) {
+        const ancestor = nearestVisibleAncestor(node, model);
+        if (!ancestor) {
             // 多个根都从上方那个虚拟根节点分下来
             parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-        } else if (parent.depth === node.depth - 1) {
-            const px = x(parent.lane);
+        } else {
+            const px = x(ancestor.lane);
             if (px === cx) {
                 parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
             } else {
@@ -1251,7 +1271,7 @@ function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
                     + ` L${cx} ${top} L${cx} ${dotY}"/>`);
             }
         }
-        if (node.children.length) {
+        if (hasVisibleDescendant(node, model)) {
             parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
         }
     }
@@ -1339,29 +1359,26 @@ function renderBranchRows() {
     rootRow.append(rootRail, rootTextBox, rootHit);
     rows.push(rootDot, rootCell);
 
-    // 回答所属提问没展开时，这一行只留一条细线：圆点、正文、右侧横线一起折叠
-    const isVisible = node => node.role === 'USER'
-        || (node.parentId != null && state.branchExpanded.has(node.parentId));
-
-    const rowEls = model.rows.map((nodes, depth) => {
-        const visibleNodes = nodes.filter(isVisible);
-        const expandedRow = visibleNodes.length > 0;
-        const height = expandedRow ? BRANCH_ROW_H : BRANCH_FOLDED_H;
+    // 折叠的回答整行不渲染：圆点、正文、右侧横线和那一截连线一起消失，
+    // 子提问的连线改由 nearestVisibleAncestor 直接接到上面的提问
+    const rowEls = [];
+    model.rows.forEach((nodes, depth) => {
+        const visibleNodes = nodes.filter(isBranchNodeVisible);
+        if (!visibleNodes.length) return;
 
         const row = document.createElement('div');
         row.className = 'dscf-msgnav-branchrow';
         row.dataset.depth = depth;
-        row.classList.toggle('is-folded', !expandedRow);
         row.classList.toggle('is-active-row',
             visibleNodes.some(node => messageKey(node.id) === state.activeKey));
         row.style.width = `${panelWidth}px`;
-        row.style.height = `${height}px`;
+        row.style.height = `${BRANCH_ROW_H}px`;
 
         // 左侧窄车道：竖线画在 SVG 里，圆点用 HTML 铺在车道上，单独接点击
         const rail = document.createElement('div');
         rail.className = 'dscf-msgnav-branchrail';
         rail.style.width = `${railWidth}px`;
-        rail.innerHTML = branchLinesMarkup(nodes, model, height);
+        rail.innerHTML = branchLinesMarkup(visibleNodes, model, BRANCH_ROW_H);
         const parts = [rail];
 
         visibleNodes.forEach(node => {
@@ -1393,33 +1410,31 @@ function renderBranchRows() {
         });
 
         // 右侧单列正文：优先当前路径，当前路径已结束时退回这一行第一条
-        if (expandedRow) {
-            const primary = visibleNodes.find(node => model.pathSet.has(node.id)) || visibleNodes[0];
-            const textBox = document.createElement('div');
-            textBox.className = 'dscf-msgnav-branchtext';
-            const cell = document.createElement('div');
-            fillBranchCell(cell, primary, model);
-            textBox.appendChild(cell);
-            rows.push(cell);
-            rowsByKey.set(messageKey(primary.id), cell);
-            parts.push(textBox);
+        const primary = visibleNodes.find(node => model.pathSet.has(node.id)) || visibleNodes[0];
+        const textBox = document.createElement('div');
+        textBox.className = 'dscf-msgnav-branchtext';
+        const cell = document.createElement('div');
+        fillBranchCell(cell, primary, model);
+        textBox.appendChild(cell);
+        rows.push(cell);
+        rowsByKey.set(messageKey(primary.id), cell);
+        parts.push(textBox);
 
-            // 右侧横线的命中条：收起时整块面板不接事件，只有这一小条重新打开命中
-            const hit = document.createElement('span');
-            hit.className = 'dscf-msgnav-branchhit';
-            const line = document.createElement('span');
-            line.className = 'dscf-msgnav-line';
-            hit.append(line);
-            hit.onclick = event => {
-                event.stopPropagation();
-                if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
-                else switchToBranch(primary);
-            };
-            parts.push(hit);
-        }
+        // 右侧横线的命中条：收起时整块面板不接事件，只有这一小条重新打开命中
+        const hit = document.createElement('span');
+        hit.className = 'dscf-msgnav-branchhit';
+        const line = document.createElement('span');
+        line.className = 'dscf-msgnav-line';
+        hit.append(line);
+        hit.onclick = event => {
+            event.stopPropagation();
+            if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
+            else switchToBranch(primary);
+        };
+        parts.push(hit);
 
         row.append(...parts);
-        return row;
+        rowEls.push(row);
     });
 
     const scrollTop = state.list.scrollTop;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1401
+// @version      2026.12.04.1406
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -2972,7 +2972,6 @@
 		return model;
 	}
 	var BRANCH_ROW_H = 34;
-	var BRANCH_FOLDED_H = 12;
 	var BRANCH_TOP = 9;
 	var BRANCH_LANE = 14;
 	var BRANCH_TEXT = 240;
@@ -3024,6 +3023,17 @@
 		model.rows = rows;
 		model.laneCount = Math.max(1, lastDepth.length);
 	}
+	function isBranchNodeVisible(node) {
+		return node.role === "USER" || node.parentId != null && state.branchExpanded.has(node.parentId);
+	}
+	function nearestVisibleAncestor(node, model) {
+		let parent = node.parentId == null ? null : model.nodes.get(node.parentId);
+		while (parent && !isBranchNodeVisible(parent)) parent = parent.parentId == null ? null : model.nodes.get(parent.parentId);
+		return parent;
+	}
+	function hasVisibleDescendant(node, model) {
+		return node.children.some((child) => isBranchNodeVisible(child) || hasVisibleDescendant(child, model));
+	}
 	function branchLinesMarkup(nodes, model, height = BRANCH_ROW_H) {
 		const width = model.laneCount * BRANCH_LANE;
 		const top = Math.min(BRANCH_TOP, height / 2);
@@ -3032,14 +3042,14 @@
 		const parts = [];
 		for (const node of nodes) {
 			const cx = x(node.lane);
-			const parent = node.parentId == null ? null : model.nodes.get(node.parentId);
-			if (!parent) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
-			else if (parent.depth === node.depth - 1) {
-				const px = x(parent.lane);
+			const ancestor = nearestVisibleAncestor(node, model);
+			if (!ancestor) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
+			else {
+				const px = x(ancestor.lane);
 				if (px === cx) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="0" x2="${cx}" y2="${dotY}"/>`);
 				else parts.push(`<path class="dscf-branch-line" d="M${px} 0 C${px} ${top * .8} ${cx} ${top * .2} ${cx} ${top} L${cx} ${top} L${cx} ${dotY}"/>`);
 			}
-			if (node.children.length) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
+			if (hasVisibleDescendant(node, model)) parts.push(`<line class="dscf-branch-line" x1="${cx}" y1="${dotY}" x2="${cx}" y2="${height}"/>`);
 		}
 		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
 	}
@@ -3100,22 +3110,20 @@
 		};
 		rootRow.append(rootRail, rootTextBox, rootHit);
 		rows.push(rootDot, rootCell);
-		const isVisible = (node) => node.role === "USER" || node.parentId != null && state.branchExpanded.has(node.parentId);
-		const rowEls = model.rows.map((nodes, depth) => {
-			const visibleNodes = nodes.filter(isVisible);
-			const expandedRow = visibleNodes.length > 0;
-			const height = expandedRow ? BRANCH_ROW_H : BRANCH_FOLDED_H;
+		const rowEls = [];
+		model.rows.forEach((nodes, depth) => {
+			const visibleNodes = nodes.filter(isBranchNodeVisible);
+			if (!visibleNodes.length) return;
 			const row = document.createElement("div");
 			row.className = "dscf-msgnav-branchrow";
 			row.dataset.depth = depth;
-			row.classList.toggle("is-folded", !expandedRow);
 			row.classList.toggle("is-active-row", visibleNodes.some((node) => messageKey(node.id) === state.activeKey));
 			row.style.width = `${panelWidth}px`;
-			row.style.height = `${height}px`;
+			row.style.height = `${BRANCH_ROW_H}px`;
 			const rail = document.createElement("div");
 			rail.className = "dscf-msgnav-branchrail";
 			rail.style.width = `${railWidth}px`;
-			rail.innerHTML = branchLinesMarkup(nodes, model, height);
+			rail.innerHTML = branchLinesMarkup(visibleNodes, model, BRANCH_ROW_H);
 			const parts = [rail];
 			visibleNodes.forEach((node) => {
 				const key = messageKey(node.id);
@@ -3139,30 +3147,28 @@
 				rail.appendChild(dot);
 				rows.push(dot);
 			});
-			if (expandedRow) {
-				const primary = visibleNodes.find((node) => model.pathSet.has(node.id)) || visibleNodes[0];
-				const textBox = document.createElement("div");
-				textBox.className = "dscf-msgnav-branchtext";
-				const cell = document.createElement("div");
-				fillBranchCell(cell, primary, model);
-				textBox.appendChild(cell);
-				rows.push(cell);
-				rowsByKey.set(messageKey(primary.id), cell);
-				parts.push(textBox);
-				const hit = document.createElement("span");
-				hit.className = "dscf-msgnav-branchhit";
-				const line = document.createElement("span");
-				line.className = "dscf-msgnav-line";
-				hit.append(line);
-				hit.onclick = (event) => {
-					event.stopPropagation();
-					if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
-					else switchToBranch(primary);
-				};
-				parts.push(hit);
-			}
+			const primary = visibleNodes.find((node) => model.pathSet.has(node.id)) || visibleNodes[0];
+			const textBox = document.createElement("div");
+			textBox.className = "dscf-msgnav-branchtext";
+			const cell = document.createElement("div");
+			fillBranchCell(cell, primary, model);
+			textBox.appendChild(cell);
+			rows.push(cell);
+			rowsByKey.set(messageKey(primary.id), cell);
+			parts.push(textBox);
+			const hit = document.createElement("span");
+			hit.className = "dscf-msgnav-branchhit";
+			const line = document.createElement("span");
+			line.className = "dscf-msgnav-line";
+			hit.append(line);
+			hit.onclick = (event) => {
+				event.stopPropagation();
+				if (model.pathSet.has(primary.id)) jumpToBranchNode(primary);
+				else switchToBranch(primary);
+			};
+			parts.push(hit);
 			row.append(...parts);
-			return row;
+			rowEls.push(row);
 		});
 		const scrollTop = state.list.scrollTop;
 		const scrollLeft = state.list.scrollLeft;
