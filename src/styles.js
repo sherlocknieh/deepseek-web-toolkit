@@ -386,9 +386,11 @@ export function addCSSClass() {
         }
 
         /* 列 1/2 节点轨：收起时只露这一条，展开后原位长成节点树 */
+        /* 轨道宽度由 JS 按分支车道数写内联 width：flex-basis 必须用 auto 跟着宽度走，
+           否则车道变宽时轨道仍只占 34px，圆点会压到预览列上 */
         .dscf-msgnav-track {
             position: relative;
-            flex: 0 0 34px;
+            flex: 0 0 auto;
             width: 34px;
             min-height: 100%;
             padding: 6px 0;
