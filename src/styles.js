@@ -673,6 +673,18 @@ export function addCSSClass() {
             border-radius: 4px;
         }
 
+        /* 回答默认折叠：只留圆点，正文隐藏；展开所属提问后才出现 */
+        .dscf-msgnav-branchcell.is-answer-collapsed {
+            visibility: hidden;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* 提问行首的折叠箭头：展开后转向下 */
+        .dscf-msgnav-branchcell.is-expanded .dscf-msgnav-caret {
+            transform: rotate(90deg);
+        }
+
         /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
         .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-text {
             opacity: 0.5;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1356
+// @version      2026.12.04.1359
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -757,6 +757,18 @@
         .dscf-msgnav-branchcell.is-active {
             background-color: rgba(103, 112, 254, 0.08);
             border-radius: 4px;
+        }
+
+        /* 回答默认折叠：只留圆点，正文隐藏；展开所属提问后才出现 */
+        .dscf-msgnav-branchcell.is-answer-collapsed {
+            visibility: hidden;
+            opacity: 0;
+            pointer-events: none;
+        }
+
+        /* 提问行首的折叠箭头：展开后转向下 */
+        .dscf-msgnav-branchcell.is-expanded .dscf-msgnav-caret {
+            transform: rotate(90deg);
         }
 
         /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
@@ -2384,6 +2396,7 @@
 		branchTimer: null,
 		branchRefetchId: 0,
 		branchRetry: 0,
+		branchExpanded: new Set(),
 		branchSwitching: false,
 		branchTriedChatId: null,
 		branchTriedMax: 0
@@ -2722,6 +2735,11 @@
 		return state.entries.find((entry) => entry.replies.some((reply) => reply.key === key)) || null;
 	}
 	function setActive(key) {
+		if (state.branch?.hasBranches && key) {
+			const id = key.startsWith("k:data-virtual-list-item-key:") ? key.slice(29) : null;
+			const node = id && state.branch.nodes.get(id);
+			if (node && node.role === "ASSISTANT" && node.parentId != null && !state.branchExpanded.has(node.parentId)) setBranchExpanded(node.parentId, true);
+		}
 		if (state.activeKey === key) return;
 		state.activeKey = key;
 		const owner = entryOfReply(key);
@@ -3111,8 +3129,12 @@
 				dot.title = node.text || "";
 				dot.onclick = (event) => {
 					event.stopPropagation();
-					if (off) switchToBranch(node);
-					else jumpToBranchNode(node);
+					if (off) {
+						switchToBranch(node);
+						return;
+					}
+					if (node.role === "USER" && node.children.length) setBranchExpanded(node.id, !state.branchExpanded.has(node.id));
+					jumpToBranchNode(node);
 				};
 				rail.appendChild(dot);
 				rows.push(dot);
@@ -3155,13 +3177,24 @@
 		const block = state.branch?.hasBranches ? "center" : "nearest";
 		state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 	}
+	function setBranchExpanded(questionId, expanded) {
+		if (expanded) state.branchExpanded.add(questionId);
+		else state.branchExpanded.delete(questionId);
+		state.list?.querySelectorAll(".dscf-msgnav-branchcell").forEach((cell) => {
+			if (cell.dataset.owner && cell.dataset.owner === questionId) cell.classList.toggle("is-answer-collapsed", !expanded);
+		});
+		state.rowsByKey.get(messageKey(questionId))?.classList.toggle("is-expanded", expanded);
+	}
 	function fillBranchCell(cell, node, model) {
 		const key = messageKey(node.id);
 		const off = !model.pathSet.has(node.id);
-		cell.className = "dscf-msgnav-item dscf-msgnav-branchcell" + (node.role === "ASSISTANT" ? " is-sub" : "") + (off ? " is-off" : "");
+		const isAnswer = node.role === "ASSISTANT";
+		const expanded = !isAnswer || node.parentId != null && state.branchExpanded.has(node.parentId);
+		cell.className = "dscf-msgnav-item dscf-msgnav-branchcell" + (isAnswer ? " is-sub" : "") + (off ? " is-off" : "") + (isAnswer && !expanded ? " is-answer-collapsed" : "") + (!isAnswer && state.branchExpanded.has(node.id) ? " is-expanded" : "");
 		cell.classList.toggle("is-active", key === state.activeKey);
 		cell.dataset.key = key;
 		cell.dataset.messageId = node.id;
+		if (isAnswer) cell.dataset.owner = node.parentId;
 		const icon = document.createElement("span");
 		icon.className = "dscf-msgnav-icon";
 		icon.setAttribute("aria-hidden", "true");
@@ -3171,10 +3204,19 @@
 		text.textContent = node.text || "（无正文）";
 		text.title = node.text || "";
 		cell.title = node.text || "";
-		cell.replaceChildren(icon, text);
+		const caret = document.createElement("span");
+		caret.className = "dscf-msgnav-caret";
+		caret.setAttribute("aria-hidden", "true");
+		if (!isAnswer && node.children.length) caret.innerHTML = CARET_ICON;
+		if (isAnswer) cell.replaceChildren(icon, text);
+		else cell.replaceChildren(caret, icon, text);
 		cell.onclick = () => {
-			if (off) switchToBranch(node);
-			else jumpToBranchNode(node);
+			if (off) {
+				switchToBranch(node);
+				return;
+			}
+			if (!isAnswer && node.children.length) setBranchExpanded(node.id, !state.branchExpanded.has(node.id));
+			jumpToBranchNode(node);
 		};
 	}
 	function jumpToBranchNode(node) {
@@ -3307,6 +3349,7 @@
 		state.branchRetry = 0;
 		state.branchTriedChatId = null;
 		state.branchTriedMax = 0;
+		state.branchExpanded.clear();
 		state.root?.classList.remove("is-branch");
 		if (state.card) {
 			state.card.style.flex = "";

@@ -243,6 +243,8 @@ const state = {
     branchRefetchId: 0,
     // 新消息还没被 history_messages 收录时最多补拉几次，避免流式期间无限请求
     branchRetry: 0,
+    // 分支图里已展开的回答所属提问 id；默认空，回答正文折叠，只留圆点
+    branchExpanded: new Set(),
     branchSwitching: false,
     // 接口失败 / 空会话时记下已经试过的会话与消息 id，避免每轮刷新都重拉；
     // 出现更新的消息（新会话第一条）后自动再试
@@ -738,6 +740,19 @@ function entryOfReply(key) {
 }
 
 function setActive(key) {
+    // 分支图里回答默认折叠；即使当前条目没变（例如普通导航先算出了答案、随后
+    // 分支图才建好），也要补一次展开，不能因为提前 return 让当前回答留在折叠里
+    if (state.branch?.hasBranches && key) {
+        const id = key.startsWith('k:data-virtual-list-item-key:')
+            ? key.slice('k:data-virtual-list-item-key:'.length)
+            : null;
+        const node = id && state.branch.nodes.get(id);
+        if (node && node.role === 'ASSISTANT' && node.parentId != null
+            && !state.branchExpanded.has(node.parentId)) {
+            setBranchExpanded(node.parentId, true);
+        }
+    }
+
     if (state.activeKey === key) return;
     state.activeKey = key;
 
@@ -1351,8 +1366,15 @@ function renderBranchRows() {
             dot.title = node.text || '';
             dot.onclick = event => {
                 event.stopPropagation();
-                if (off) switchToBranch(node);
-                else jumpToBranchNode(node);
+                if (off) {
+                    switchToBranch(node);
+                    return;
+                }
+                // 点当前路径上的提问圆点：切换回答折叠，再跳到提问
+                if (node.role === 'USER' && node.children.length) {
+                    setBranchExpanded(node.id, !state.branchExpanded.has(node.id));
+                }
+                jumpToBranchNode(node);
             };
             rail.appendChild(dot);
             rows.push(dot);
@@ -1407,17 +1429,37 @@ function revealActiveRow() {
     state.rowsByKey.get(state.activeKey)?.scrollIntoView({ block });
 }
 
-// 右侧单列正文格子：点击跳转或切换分支
+// 回答正文默认折叠：只保留圆点和提问文字；展开某条提问后，它的回答正文才出现
+function setBranchExpanded(questionId, expanded) {
+    if (expanded) state.branchExpanded.add(questionId);
+    else state.branchExpanded.delete(questionId);
+
+    state.list?.querySelectorAll('.dscf-msgnav-branchcell').forEach(cell => {
+        if (cell.dataset.owner && cell.dataset.owner === questionId) {
+            cell.classList.toggle('is-answer-collapsed', !expanded);
+        }
+    });
+
+    const questionCell = state.rowsByKey.get(messageKey(questionId));
+    questionCell?.classList.toggle('is-expanded', expanded);
+}
+
+// 右侧单列正文格子：提问可展开/折叠回答；回答默认折叠，点它跳转或切换分支
 function fillBranchCell(cell, node, model) {
     const key = messageKey(node.id);
     const off = !model.pathSet.has(node.id);
+    const isAnswer = node.role === 'ASSISTANT';
+    const expanded = !isAnswer || (node.parentId != null && state.branchExpanded.has(node.parentId));
 
     cell.className = 'dscf-msgnav-item dscf-msgnav-branchcell'
-        + (node.role === 'ASSISTANT' ? ' is-sub' : '')
-        + (off ? ' is-off' : '');
+        + (isAnswer ? ' is-sub' : '')
+        + (off ? ' is-off' : '')
+        + (isAnswer && !expanded ? ' is-answer-collapsed' : '')
+        + (!isAnswer && state.branchExpanded.has(node.id) ? ' is-expanded' : '');
     cell.classList.toggle('is-active', key === state.activeKey);
     cell.dataset.key = key;
     cell.dataset.messageId = node.id;
+    if (isAnswer) cell.dataset.owner = node.parentId;
 
     const icon = document.createElement('span');
     icon.className = 'dscf-msgnav-icon';
@@ -1430,10 +1472,23 @@ function fillBranchCell(cell, node, model) {
     text.title = node.text || '';
     cell.title = node.text || '';
 
-    cell.replaceChildren(icon, text);
+    // 提问行首放折叠箭头；有回答才显示，没有也留同宽空位
+    const caret = document.createElement('span');
+    caret.className = 'dscf-msgnav-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    if (!isAnswer && node.children.length) caret.innerHTML = CARET_ICON;
+
+    if (isAnswer) cell.replaceChildren(icon, text);
+    else cell.replaceChildren(caret, icon, text);
     cell.onclick = () => {
-        if (off) switchToBranch(node);
-        else jumpToBranchNode(node);
+        if (off) {
+            switchToBranch(node);
+            return;
+        }
+        if (!isAnswer && node.children.length) {
+            setBranchExpanded(node.id, !state.branchExpanded.has(node.id));
+        }
+        jumpToBranchNode(node);
     };
 }
 
@@ -1624,6 +1679,7 @@ function resetBranch() {
     state.branchRetry = 0;
     state.branchTriedChatId = null;
     state.branchTriedMax = 0;
+    state.branchExpanded.clear();
     state.root?.classList.remove('is-branch');
     if (state.card) {
         state.card.style.flex = '';
