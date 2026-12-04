@@ -217,8 +217,9 @@ const state = {
     // 用户已动手要滚，等下一次滚动事件到来才解锁
     awaitScroll: false,
     onIntent: null,
-    // 指针移动的跟踪函数：按实际位置开关展开态，重画/重渲染都不会误收
-    onNavMove: null,
+    // 点击展开后，点面板外部 / Esc 收起；监听函数登记在这里，teardown 时统一移除
+    onOutsidePointer: null,
+    onNavKeydown: null,
     // 已点开的提问 key：回答子条目默认折叠，点击提问才展开；
     // 滚动到某条回答时自动把它的提问加进来，重画后仍按它恢复展开态
     expanded: new Set(),
@@ -795,7 +796,7 @@ function setActive(key) {
         if (active) row.closest('.dscf-msgnav-branchrow')?.classList.add('is-active-row');
 
         // 展开面板时把当前项滚进可见范围，列表比胶囊高也不用自己找
-        if (active && state.root && state.root.matches(':hover')) {
+        if (active && state.root?.classList.contains('is-open')) {
             row.scrollIntoView({ block: 'nearest' });
         }
     });
@@ -838,23 +839,34 @@ function ensureDom() {
 
     const items = document.createElement('div');
     items.className = 'dscf-msgnav-items';
-    card.append(bar, items);
 
+    // [导航展开按钮]: 收起态覆盖整条节点轨，点一下再展开；不依赖悬浮
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'dscf-msgnav-toggle';
+    toggle.setAttribute('aria-label', '展开消息导航');
+    toggle.addEventListener('click', event => {
+        event.stopPropagation();
+        openNav();
+    });
+
+    card.append(bar, items, toggle);
     root.append(card);
     document.body.appendChild(root);
 
-    // 展开态不靠 :hover 单独维持：站点重渲染时浏览器可能重算 hover，纯 CSS 会把手底下的
-    // 面板收起。改为按指针实际位置跟踪——进入即展开，指针真的移到面板外才收起；
-    // 不用 pointerleave 判定，DOM 重建把它误触发时也不会误收。触屏没有 hover，
-    // 保持原来的点击行为，免得点一下就锁在展开态
-    if (window.matchMedia('(hover: hover)').matches) {
-        root.addEventListener('pointerenter', () => {
-            root.classList.add('is-open');
-            revealActiveRow();
-        });
-        state.onNavMove = trackNavHover;
-        window.addEventListener('pointermove', state.onNavMove, { passive: true });
-    }
+    // 点面板外部收起；拖拽和点内部条目不收起。Escape 也能关
+    state.onOutsidePointer = event => {
+        if (!state.root || !state.root.classList.contains('is-open') || state.drag) return;
+        if (navPointInside(event.clientX, event.clientY)) return;
+        state.root.classList.remove('is-open');
+    };
+    state.onNavKeydown = event => {
+        if (event.key === 'Escape' && state.root?.classList.contains('is-open')) {
+            state.root.classList.remove('is-open');
+        }
+    };
+    document.addEventListener('pointerdown', state.onOutsidePointer, true);
+    document.addEventListener('keydown', state.onNavKeydown);
 
     state.root = root;
     state.list = items;
@@ -862,8 +874,14 @@ function ensureDom() {
     state.bar = bar;
 }
 
-// 指针是否落在导航上：收起时只认右侧那一条横线区域（面板整体透明、不接事件），
-// 展开后连同整块面板都算
+// 点击节点轨才展开面板；打开后把当前条目滚进可见范围
+function openNav() {
+    if (!state.root) return;
+    state.root.classList.add('is-open');
+    revealActiveRow();
+}
+
+// 指针是否落在导航上：收起时只认右侧节点轨那一小条，展开后连同整块面板都算
 function navPointInside(x, y) {
     if (!state.root || !state.card) return false;
     const strip = state.root.getBoundingClientRect();
@@ -871,16 +889,6 @@ function navPointInside(x, y) {
     if (!state.root.classList.contains('is-open')) return false;
     const card = state.card.getBoundingClientRect();
     return x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
-}
-
-// 指针每次移动都按坐标重算展开态：只要还在面板上就保持展开，
-// 真正移到外面才收起；不依赖 pointerleave，DOM 重建不会把它误判成离开
-function trackNavHover(event) {
-    if (!state.root || state.drag || state.flyTimer) return;
-    const open = navPointInside(event.clientX, event.clientY);
-    const wasOpen = state.root.classList.contains('is-open');
-    state.root.classList.toggle('is-open', open);
-    if (open && !wasOpen) revealActiveRow();
 }
 
 // [导航展开标记]：提问行行首的折叠箭头，展开回答时转向下；内联 SVG 不依赖图标字体
@@ -2306,8 +2314,6 @@ function flyNavTo(side, cardLeft, cardTop) {
     state.flyTimer = setTimeout(() => {
         state.flyTimer = null;
         state.root?.classList.remove('is-flying');
-        // 飞行途中指针可能已经离开面板（拖动期间不处理 pointerleave），落地后补一次判断
-        if (state.root && !state.root.matches(':hover')) state.root.classList.remove('is-open');
     }, NAV_FLY_MS + 60);
 }
 
@@ -2558,9 +2564,13 @@ export function teardownMessageNav() {
     detachScroller();
     stopNavDragListeners();
     window.removeEventListener('resize', rescaleNavPosition);
-    if (state.onNavMove) {
-        window.removeEventListener('pointermove', state.onNavMove);
-        state.onNavMove = null;
+    if (state.onOutsidePointer) {
+        document.removeEventListener('pointerdown', state.onOutsidePointer, true);
+        state.onOutsidePointer = null;
+    }
+    if (state.onNavKeydown) {
+        document.removeEventListener('keydown', state.onNavKeydown);
+        state.onNavKeydown = null;
     }
 
     clearTimeout(state.refreshTimer);

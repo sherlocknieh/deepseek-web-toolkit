@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.04.1737
+// @version      2026.12.04.1739
 // @author       sherlocknieh
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @license      MIT
@@ -312,11 +312,37 @@
             transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-list {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-list {
             background-color: var(--dscf-nav-solid);
             border-color: var(--dscf-nav-border);
             box-shadow: var(--dscf-nav-shadow);
             pointer-events: auto;
+        }
+
+        /* [导航展开按钮]: 收起态整条节点轨都可点，点一下才展开面板；
+           展开后按钮隐藏，点面板外部或按 Esc 收起 */
+        .dscf-msgnav-toggle {
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            right: 0;
+            display: none;
+            width: 34px;
+            padding: 0;
+            border: 0;
+            background: transparent;
+            cursor: pointer;
+            pointer-events: auto;
+            z-index: 5;
+        }
+
+        .dscf-msgnav:not(.is-open):not(.is-flying):not(.is-dragging):not(:has(:focus-visible)) .dscf-msgnav-toggle {
+            display: block;
+        }
+
+        .dscf-msgnav.is-left .dscf-msgnav-toggle {
+            right: auto;
+            left: 0;
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；
@@ -335,7 +361,7 @@
             transition: opacity 0.1s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-bar,
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-bar,
         .dscf-msgnav.is-dragging .dscf-msgnav-bar {
             opacity: 1;
         }
@@ -493,11 +519,11 @@
             height: 12px;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-icon {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-icon {
             opacity: 0.55;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-icon {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-icon {
             color: var(--dscf-nav-active);
             opacity: 1;
         }
@@ -516,15 +542,15 @@
             transition: opacity 0.18s ease, color 0.2s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-text {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-text {
             opacity: 1;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-caret {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-caret {
             opacity: 0.55;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-caret {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-caret {
             color: var(--dscf-nav-active);
             opacity: 1;
         }
@@ -541,14 +567,14 @@
             display: none;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-group.is-expanded > .dscf-msgnav-item.is-sub {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-group.is-expanded > .dscf-msgnav-item.is-sub {
             display: flex;
         }
 
         /* 分组折叠时若当前读到它的某条回答，让提问行接管横线高亮：
            收起成横线时看不到子条目，手动收起的分组也不该丢掉位置指示 */
         .dscf-msgnav-group:not(.is-expanded):has(> .dscf-msgnav-item.is-sub.is-active) > .dscf-msgnav-item:not(.is-sub) .dscf-msgnav-line,
-        .dscf-msgnav:not(:hover):not(.is-open):not(.is-flying) .dscf-msgnav-group:has(> .dscf-msgnav-item.is-sub.is-active) > .dscf-msgnav-item:not(.is-sub) .dscf-msgnav-line {
+        .dscf-msgnav:not(.is-open):not(.is-flying) .dscf-msgnav-group:has(> .dscf-msgnav-item.is-sub.is-active) > .dscf-msgnav-item:not(.is-sub) .dscf-msgnav-line {
             background-color: var(--dscf-nav-active);
             transform: scale(1.5);
         }
@@ -585,11 +611,11 @@
             transition: opacity 0.1s ease, color 0.2s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-subindex {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-subindex {
             opacity: 0.55;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-sub.is-active .dscf-msgnav-subindex {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-sub.is-active .dscf-msgnav-subindex {
             color: var(--dscf-nav-active);
             opacity: 1;
         }
@@ -662,7 +688,7 @@
             transition: opacity 0.18s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-branchlines {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-branchlines {
             opacity: 1;
         }
 
@@ -697,7 +723,7 @@
                 background-color 0.2s ease, transform 0.2s ease;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-branchdot {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-branchdot {
             opacity: 1;
             pointer-events: auto;
         }
@@ -781,16 +807,16 @@
         }
 
         /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-text {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-text {
             opacity: 0.5;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-icon {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-icon {
             opacity: 0.3;
         }
 
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-text,
-        .dscf-msgnav:is(:hover, .is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-icon {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-text,
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-icon {
             opacity: 1;
         }
 
@@ -839,8 +865,8 @@
            一条竖轨 + 节点圆点；有分叉的站点只保留当前路径所在的节点行。
            竖轨画在行上而不是容器上，滚动和条目增删时都能跟着行对齐；
            展开后仍用原来的行尾横线/分支图圆点 */
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
             content: "";
             position: absolute;
             top: 0;
@@ -852,7 +878,7 @@
             opacity: 0.7;
         }
 
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-line {
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-line {
             width: 7px;
             height: 7px;
             border: 1.5px solid var(--dscf-nav-line);
@@ -861,42 +887,42 @@
             box-sizing: border-box;
         }
 
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-active .dscf-msgnav-line,
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-active-row .dscf-msgnav-branchhit .dscf-msgnav-line {
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-active .dscf-msgnav-line,
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-active-row .dscf-msgnav-branchhit .dscf-msgnav-line {
             border-color: var(--dscf-nav-active);
             background-color: var(--dscf-nav-active);
             transform: scale(1.35);
         }
 
         /* 收起态只保留当前路径：路径结束后的其它分支行不占窄条，悬停后再完整展开 */
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-offpath {
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-offpath {
             display: none;
         }
 
         /* 收起态不要选中行的整块底色：文字已隐藏，只剩节点轨 */
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchcell.is-active {
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchcell.is-active {
             background-color: transparent;
         }
 
         /* 竖轨从第一颗圆点到最后一颗圆点为止，不再在轨道两端各穿出半行 */
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-first::before,
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-first::before {
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-first::before,
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-first::before {
             top: 50%;
         }
 
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-last::before,
-        .dscf-msgnav:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-last::before {
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item.is-track-last::before,
+        .dscf-msgnav:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow.is-track-last::before {
             bottom: 50%;
         }
 
         /* 导航吸附到左边时，节点轨和命中圆点跟着贴左边缘，与条目镜像保持一致 */
-        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
-        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
+        .dscf-msgnav.is-left:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-item:not(.dscf-msgnav-branchcell)::before,
+        .dscf-msgnav.is-left:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchrow::before {
             right: auto;
             left: 7px;
         }
 
-        .dscf-msgnav.is-left:not(:hover):not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchhit {
+        .dscf-msgnav.is-left:not(.is-open):not(:has(:focus-visible)):not(.is-flying):not(.is-dragging) .dscf-msgnav-branchhit {
             right: auto;
             left: 0;
         }
@@ -2457,7 +2483,8 @@
 		jumpLocked: false,
 		awaitScroll: false,
 		onIntent: null,
-		onNavMove: null,
+		onOutsidePointer: null,
+		onNavKeydown: null,
 		expanded: new Set(),
 		dismissed: false,
 		shown: false,
@@ -2841,7 +2868,7 @@
 			const active = row.dataset.key === key;
 			row.classList.toggle("is-active", active);
 			if (active) row.closest(".dscf-msgnav-branchrow")?.classList.add("is-active-row");
-			if (active && state.root && state.root.matches(":hover")) row.scrollIntoView({ block: "nearest" });
+			if (active && state.root?.classList.contains("is-open")) row.scrollIntoView({ block: "nearest" });
 		});
 	}
 	function ensureDom() {
@@ -2866,21 +2893,36 @@
 		bar.addEventListener("pointerdown", startNavDrag);
 		const items = document.createElement("div");
 		items.className = "dscf-msgnav-items";
-		card.append(bar, items);
+		const toggle = document.createElement("button");
+		toggle.type = "button";
+		toggle.className = "dscf-msgnav-toggle";
+		toggle.setAttribute("aria-label", "展开消息导航");
+		toggle.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openNav();
+		});
+		card.append(bar, items, toggle);
 		root.append(card);
 		document.body.appendChild(root);
-		if (window.matchMedia("(hover: hover)").matches) {
-			root.addEventListener("pointerenter", () => {
-				root.classList.add("is-open");
-				revealActiveRow();
-			});
-			state.onNavMove = trackNavHover;
-			window.addEventListener("pointermove", state.onNavMove, { passive: true });
-		}
+		state.onOutsidePointer = (event) => {
+			if (!state.root || !state.root.classList.contains("is-open") || state.drag) return;
+			if (navPointInside(event.clientX, event.clientY)) return;
+			state.root.classList.remove("is-open");
+		};
+		state.onNavKeydown = (event) => {
+			if (event.key === "Escape" && state.root?.classList.contains("is-open")) state.root.classList.remove("is-open");
+		};
+		document.addEventListener("pointerdown", state.onOutsidePointer, true);
+		document.addEventListener("keydown", state.onNavKeydown);
 		state.root = root;
 		state.list = items;
 		state.card = card;
 		state.bar = bar;
+	}
+	function openNav() {
+		if (!state.root) return;
+		state.root.classList.add("is-open");
+		revealActiveRow();
 	}
 	function navPointInside(x, y) {
 		if (!state.root || !state.card) return false;
@@ -2889,13 +2931,6 @@
 		if (!state.root.classList.contains("is-open")) return false;
 		const card = state.card.getBoundingClientRect();
 		return x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
-	}
-	function trackNavHover(event) {
-		if (!state.root || state.drag || state.flyTimer) return;
-		const open = navPointInside(event.clientX, event.clientY);
-		const wasOpen = state.root.classList.contains("is-open");
-		state.root.classList.toggle("is-open", open);
-		if (open && !wasOpen) revealActiveRow();
 	}
 	var CARET_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M6.2 3.6 10.6 8l-4.4 4.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	var QUESTION_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.1\" r=\".75\" fill=\"currentColor\"/></svg>";
@@ -3864,7 +3899,6 @@
 		state.flyTimer = setTimeout(() => {
 			state.flyTimer = null;
 			state.root?.classList.remove("is-flying");
-			if (state.root && !state.root.matches(":hover")) state.root.classList.remove("is-open");
 		}, 320);
 	}
 	function startNavDrag(event) {
@@ -4046,9 +4080,13 @@
 		detachScroller();
 		stopNavDragListeners();
 		window.removeEventListener("resize", rescaleNavPosition);
-		if (state.onNavMove) {
-			window.removeEventListener("pointermove", state.onNavMove);
-			state.onNavMove = null;
+		if (state.onOutsidePointer) {
+			document.removeEventListener("pointerdown", state.onOutsidePointer, true);
+			state.onOutsidePointer = null;
+		}
+		if (state.onNavKeydown) {
+			document.removeEventListener("keydown", state.onNavKeydown);
+			state.onNavKeydown = null;
 		}
 		clearTimeout(state.refreshTimer);
 		state.refreshTimer = null;
