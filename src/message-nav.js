@@ -617,26 +617,8 @@ function jumpToUnmounted(key, activeKey, reply) {
     }, 400);
 }
 
-// 跳到会话顶部 / 底部（导航顶栏按钮）：和条目跳转一样直接改滚动容器、不做动画。
-// 顶/底各有一个明确目标（首条、末条回答），选中它并锁住高亮——否则底部那几条
-// 没越过基准线，按位置判定会把高亮停在倒数第二条
-function jumpToEdge(where) {
-    const scroller = state.scroller;
-    if (!scroller || !state.entries.length) return;
-
-    const first = state.entries[0];
-    const last = state.entries[state.entries.length - 1];
-    const lastReply = last.replies[last.replies.length - 1];
-    const activeKey = where === 'top' ? first.key : (lastReply ? lastReply.key : last.key);
-
-    lockActiveOnJump();
-    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    scroller.scrollTop = where === 'top' ? 0 : max;
-    setActive(activeKey);
-}
-
 // 点分支图顶部的根节点：回到会话顶部，但高亮只留在根节点；
-// 不能复用 jumpToEdge('top')，那样会把第一条提问同时点亮
+// 不选中第一条提问，否则根节点会和首条提问同时点亮
 function jumpToRoot() {
     const scroller = state.scroller;
     if (!scroller) return;
@@ -822,21 +804,21 @@ function ensureDom() {
     grip.className = 'dscf-msgnav-grip';
     grip.innerHTML = GRIP_ICON;
 
-    // [导航顶栏按钮]: 右端依次是跳顶、跳底、临时隐藏（只隐藏本页，不动识别与监听）
+    // [导航顶栏按钮]: 树开关跟贴边列走，隐藏按钮固定在另一侧；
+    // 隐藏只躲本页的导航（刷新后恢复），不写存储
     const tools = document.createElement('div');
     tools.className = 'dscf-msgnav-tools';
     const treeBtn = createBarButton('dscf-msgnav-tool dscf-msgnav-treebtn', TREE_ICON, '展开节点树', toggleTree);
     tools.append(
-        treeBtn,
-        createBarButton('dscf-msgnav-tool', TO_TOP_ICON, '跳到顶部', () => jumpToEdge('top')),
-        createBarButton('dscf-msgnav-tool', TO_BOTTOM_ICON, '跳到底部', () => jumpToEdge('bottom')),
-        createBarButton('dscf-msgnav-close', CLOSE_ICON, '临时隐藏（刷新后恢复）', () => {
+        createBarButton('dscf-msgnav-hidebtn', EYE_OFF_ICON, '临时隐藏（刷新后恢复）', () => {
             state.dismissed = true;
             syncVisibility();
         })
     );
 
-    bar.append(grip, tools);
+    // 默认（右吸附）grip 撑开，树开关和工具组一起靠右；
+    // 左吸附时树开关留在 grip 旁边，工具组靠右
+    bar.append(grip, treeBtn, tools);
     bar.addEventListener('pointerdown', startNavDrag);
 
     const items = document.createElement('div');
@@ -1028,6 +1010,12 @@ function navPointInside(x, y) {
     return x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
 }
 
+// [折叠标记]：提问行行首的箭头，收起时向右、展开后向下；不依赖图标字体
+const CARET_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
+    + '<path d="M6.2 3.6 10.6 8l-4.4 4.4" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '</svg>';
+
 // [问/答图标]：提问是圆圈问号、回答是圆圈内字母 A，不依赖图标字体
 const QUESTION_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
@@ -1055,8 +1043,12 @@ const TREE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"
     + '<circle cx="11" cy="11.2" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/>'
     + '</svg>';
 
-const CLOSE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2" fill="none" stroke="currentColor"'
+// [导航顶栏] 隐藏：眼睛加斜杠，表示把导航收起来
+const EYE_OFF_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
+    + '<path d="M1.9 8S4.4 4.3 8 4.3 14.1 8 14.1 8 11.6 11.7 8 11.7 1.9 8 1.9 8Z"'
+    + ' fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>'
+    + '<circle cx="8" cy="8" r="1.9" fill="none" stroke="currentColor" stroke-width="1.3"/>'
+    + '<path d="M3.2 12.8 12.8 3.2" fill="none" stroke="currentColor"'
     + ' stroke-width="1.4" stroke-linecap="round"/>'
     + '</svg>';
 
@@ -1069,15 +1061,9 @@ const GRIP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"
     + '</g>'
     + '</svg>';
 
-// [导航顶栏] 跳到顶部：一条顶端横线 + 向上箭头，和跳底图标成对
+// [分支图根行] 跳到顶部：一条顶端横线 + 向上箭头，放在「会话开始」左侧
 const TO_TOP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<path d="M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
-    + '</svg>';
-
-// [导航顶栏] 跳到底部：一条底端横线 + 向下箭头
-const TO_BOTTOM_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M3.5 12.4h9M8 2.8v7M5.3 7.1 8 9.8l2.7-2.7" fill="none" stroke="currentColor"'
     + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
     + '</svg>';
 
@@ -1611,10 +1597,21 @@ function renderBranchRows() {
     rootCell.className = 'dscf-msgnav-item dscf-msgnav-branchcell is-root';
     rootCell.dataset.key = ROOT_KEY;
     rootCell.dataset.trackKey = ROOT_KEY;
+    const topBtn = document.createElement('button');
+    topBtn.type = 'button';
+    topBtn.className = 'dscf-msgnav-topbtn';
+    topBtn.title = '跳到顶部';
+    topBtn.setAttribute('aria-label', '跳到顶部');
+    topBtn.innerHTML = TO_TOP_ICON;
+    topBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        openNav();
+        jumpToRoot();
+    });
     const rootText = document.createElement('span');
     rootText.className = 'dscf-msgnav-text';
     rootText.textContent = '会话开始';
-    rootCell.append(rootText);
+    rootCell.append(topBtn, rootText);
     rootCell.title = '回到会话顶部';
     rootCell.onclick = jumpToRoot;
     rootRow.append(rootCell);
@@ -1681,13 +1678,21 @@ function fillBranchCell(cell, node, model, highlightSet, displayKey) {
     cell.dataset.messageId = node.id;
     if (isAnswer) cell.dataset.owner = node.parentId;
 
+    const caret = document.createElement('span');
+    caret.className = 'dscf-msgnav-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    if (node.children.length) caret.innerHTML = CARET_ICON;
+
     const text = document.createElement('span');
     text.className = 'dscf-msgnav-text';
     text.textContent = node.text || '（无正文）';
     text.title = node.text || '';
     cell.title = node.text || '';
 
-    cell.replaceChildren(text);
+    if (isAnswer) cell.replaceChildren(text);
+    else cell.replaceChildren(caret, text);
+    cell.classList.toggle('is-expanded',
+        !isAnswer && state.branchExpanded.has(node.id));
     cell.onclick = () => {
         openNav();
         if (off) {
@@ -2427,13 +2432,18 @@ function fillItemRow(row, entry) {
     jump.className = 'dscf-msgnav-jump';
     jump.setAttribute('aria-label', jumpLabel(entry));
 
+    const caret = document.createElement('span');
+    caret.className = 'dscf-msgnav-caret';
+    caret.setAttribute('aria-hidden', 'true');
+    if (entry.replies.length) caret.innerHTML = CARET_ICON;
+
     const text = document.createElement('span');
     text.className = 'dscf-msgnav-text';
     text.textContent = entry.text || '（无正文）';
     text.title = entry.text || '';
     jump.append(text);
 
-    row.replaceChildren(jump);
+    row.replaceChildren(caret, jump);
 
     // 整行都是命中区：点提问先跳转选中，已选中的再点一次才展开回答
     row.onclick = () => {

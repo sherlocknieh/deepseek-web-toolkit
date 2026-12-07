@@ -282,8 +282,7 @@ export function addCSSClass() {
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；
-           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */
-        .dscf-msgnav-bar {
+           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */        .dscf-msgnav-bar {
             flex: 0 0 auto;
             display: flex;
             align-items: center;
@@ -321,7 +320,14 @@ export function addCSSClass() {
 
         .dscf-msgnav-grip {
             display: inline-flex;
+            /* 右吸附：grip 吃掉左侧剩余空间，树开关与工具组一起靠右；
+               左吸附时树开关留在左侧、工具组靠右 */
+            margin-right: auto;
             color: var(--dscf-nav-title);
+        }
+
+        .dscf-msgnav.is-left .dscf-msgnav-grip {
+            margin-right: 0;
         }
 
         .dscf-msgnav-grip svg {
@@ -330,16 +336,19 @@ export function addCSSClass() {
             height: 10px;
         }
 
-        /* [导航顶栏按钮]: 右端的跳顶、跳底与隐藏共用一套 18×18 图标按钮；
-           隐藏只躲本页的导航（刷新后恢复），不写存储 */
+        /* [导航顶栏按钮]: 跳顶、跳底与隐藏共用一套 18×18 图标按钮；
+           树开关单独放在 grip 旁边，左吸附时跟到左侧 */
         .dscf-msgnav-tools {
-            margin-left: auto;
             display: flex;
             align-items: center;
             gap: 2px;
         }
 
-        .dscf-msgnav-tools button {
+        .dscf-msgnav.is-left .dscf-msgnav-tools {
+            margin-left: auto;
+        }
+
+        .dscf-msgnav-bar button {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -355,21 +364,25 @@ export function addCSSClass() {
             transition: opacity 0.1s ease, color 0.2s ease, background-color 0.2s ease;
         }
 
-        .dscf-msgnav-tools button svg {
+        .dscf-msgnav-bar .dscf-msgnav-treebtn {
+            margin: 0 2px;
+        }
+
+        .dscf-msgnav-bar button svg {
             display: block;
             width: 11px;
             height: 11px;
         }
 
-        .dscf-msgnav-tools button:hover,
-        .dscf-msgnav-tools button:focus-visible {
+        .dscf-msgnav-bar button:hover,
+        .dscf-msgnav-bar button:focus-visible {
             opacity: 1;
             color: var(--dscf-nav-hover);
             background-color: rgba(103, 112, 254, 0.16);
         }
 
         /* 节点树开关：展开时保持品牌色，提示这一列已经打开 */
-        .dscf-msgnav-tools button.is-on {
+        .dscf-msgnav-bar button.is-on {
             opacity: 1;
             color: var(--dscf-nav-active);
             background-color: rgba(103, 112, 254, 0.16);
@@ -578,7 +591,37 @@ export function addCSSClass() {
             cursor: pointer;
         }
 
-        /* [问/答图标]: 文字条目只留正文，图标只出现在节点轨和节点树上 */
+        /* [折叠标记]: 提问行行首的箭头，收起向右、展开向下；回答行缩进到提问正文首字 */
+        .dscf-msgnav-caret {
+            flex: 0 0 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            color: var(--dscf-nav-title);
+            opacity: 0;
+            transition: transform 0.15s ease, opacity 0.1s ease, color 0.2s ease;
+        }
+
+        .dscf-msgnav-caret svg {
+            display: block;
+            width: 10px;
+            height: 10px;
+        }
+
+        .dscf-msgnav-group.is-expanded .dscf-msgnav-caret,
+        .dscf-msgnav-item.is-expanded .dscf-msgnav-caret {
+            transform: rotate(90deg);
+        }
+
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-caret {
+            opacity: 0.55;
+        }
+
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-caret {
+            color: var(--dscf-nav-active);
+            opacity: 1;
+        }
 
         /* 正文一行一条消息：提问显示提问、回答行显示该条回答；收起成横线时只留横线 */
         .dscf-msgnav-text {
@@ -613,9 +656,10 @@ export function addCSSClass() {
             display: flex;
         }
 
-        /* 回答子条目：和提问左对齐，取消缩进，只保留矮一档的行高和字号 */
+        /* 回答子条目：缩进到与提问正文首字对齐，只保留矮一档的行高和字号 */
         .dscf-msgnav-item.is-sub {
             height: 24px;
+            padding-left: 14px;
             box-sizing: border-box;
         }
 
@@ -701,7 +745,10 @@ export function addCSSClass() {
             text-overflow: ellipsis;
         }
 
-        /* 展开的回答和提问左对齐，不再缩进 */
+        /* 展开的回答缩进到与提问正文首字对齐（提问行首留 14px 折叠箭头） */
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+            padding-left: 22px;
+        }
         .dscf-msgnav-branchcell.is-sub .dscf-msgnav-text {
             font-size: 11.5px;
         }

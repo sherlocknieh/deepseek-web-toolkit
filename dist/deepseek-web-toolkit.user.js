@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0013
+// @version      2026.12.08.0021
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -367,8 +367,7 @@
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；
-           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */
-        .dscf-msgnav-bar {
+           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */        .dscf-msgnav-bar {
             flex: 0 0 auto;
             display: flex;
             align-items: center;
@@ -406,7 +405,14 @@
 
         .dscf-msgnav-grip {
             display: inline-flex;
+            /* 右吸附：grip 吃掉左侧剩余空间，树开关与工具组一起靠右；
+               左吸附时树开关留在左侧、工具组靠右 */
+            margin-right: auto;
             color: var(--dscf-nav-title);
+        }
+
+        .dscf-msgnav.is-left .dscf-msgnav-grip {
+            margin-right: 0;
         }
 
         .dscf-msgnav-grip svg {
@@ -415,16 +421,19 @@
             height: 10px;
         }
 
-        /* [导航顶栏按钮]: 右端的跳顶、跳底与隐藏共用一套 18×18 图标按钮；
-           隐藏只躲本页的导航（刷新后恢复），不写存储 */
+        /* [导航顶栏按钮]: 跳顶、跳底与隐藏共用一套 18×18 图标按钮；
+           树开关单独放在 grip 旁边，左吸附时跟到左侧 */
         .dscf-msgnav-tools {
-            margin-left: auto;
             display: flex;
             align-items: center;
             gap: 2px;
         }
 
-        .dscf-msgnav-tools button {
+        .dscf-msgnav.is-left .dscf-msgnav-tools {
+            margin-left: auto;
+        }
+
+        .dscf-msgnav-bar button {
             display: inline-flex;
             align-items: center;
             justify-content: center;
@@ -440,21 +449,25 @@
             transition: opacity 0.1s ease, color 0.2s ease, background-color 0.2s ease;
         }
 
-        .dscf-msgnav-tools button svg {
+        .dscf-msgnav-bar .dscf-msgnav-treebtn {
+            margin: 0 2px;
+        }
+
+        .dscf-msgnav-bar button svg {
             display: block;
             width: 11px;
             height: 11px;
         }
 
-        .dscf-msgnav-tools button:hover,
-        .dscf-msgnav-tools button:focus-visible {
+        .dscf-msgnav-bar button:hover,
+        .dscf-msgnav-bar button:focus-visible {
             opacity: 1;
             color: var(--dscf-nav-hover);
             background-color: rgba(103, 112, 254, 0.16);
         }
 
         /* 节点树开关：展开时保持品牌色，提示这一列已经打开 */
-        .dscf-msgnav-tools button.is-on {
+        .dscf-msgnav-bar button.is-on {
             opacity: 1;
             color: var(--dscf-nav-active);
             background-color: rgba(103, 112, 254, 0.16);
@@ -663,7 +676,37 @@
             cursor: pointer;
         }
 
-        /* [问/答图标]: 文字条目只留正文，图标只出现在节点轨和节点树上 */
+        /* [折叠标记]: 提问行行首的箭头，收起向右、展开向下；回答行缩进到提问正文首字 */
+        .dscf-msgnav-caret {
+            flex: 0 0 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            color: var(--dscf-nav-title);
+            opacity: 0;
+            transition: transform 0.15s ease, opacity 0.1s ease, color 0.2s ease;
+        }
+
+        .dscf-msgnav-caret svg {
+            display: block;
+            width: 10px;
+            height: 10px;
+        }
+
+        .dscf-msgnav-group.is-expanded .dscf-msgnav-caret,
+        .dscf-msgnav-item.is-expanded .dscf-msgnav-caret {
+            transform: rotate(90deg);
+        }
+
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-caret {
+            opacity: 0.55;
+        }
+
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-caret {
+            color: var(--dscf-nav-active);
+            opacity: 1;
+        }
 
         /* 正文一行一条消息：提问显示提问、回答行显示该条回答；收起成横线时只留横线 */
         .dscf-msgnav-text {
@@ -698,9 +741,10 @@
             display: flex;
         }
 
-        /* 回答子条目：和提问左对齐，取消缩进，只保留矮一档的行高和字号 */
+        /* 回答子条目：缩进到与提问正文首字对齐，只保留矮一档的行高和字号 */
         .dscf-msgnav-item.is-sub {
             height: 24px;
+            padding-left: 14px;
             box-sizing: border-box;
         }
 
@@ -786,7 +830,10 @@
             text-overflow: ellipsis;
         }
 
-        /* 展开的回答和提问左对齐，不再缩进 */
+        /* 展开的回答缩进到与提问正文首字对齐（提问行首留 14px 折叠箭头） */
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+            padding-left: 22px;
+        }
         .dscf-msgnav-branchcell.is-sub .dscf-msgnav-text {
             font-size: 11.5px;
         }
@@ -2642,18 +2689,6 @@
 			if (block) jumpToKey(key, block, activeKey, reply, false);
 		}, 400);
 	}
-	function jumpToEdge(where) {
-		const scroller = state.scroller;
-		if (!scroller || !state.entries.length) return;
-		const first = state.entries[0];
-		const last = state.entries[state.entries.length - 1];
-		const lastReply = last.replies[last.replies.length - 1];
-		const activeKey = where === "top" ? first.key : lastReply ? lastReply.key : last.key;
-		lockActiveOnJump();
-		const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-		scroller.scrollTop = where === "top" ? 0 : max;
-		setActive(activeKey);
-	}
 	function jumpToRoot() {
 		const scroller = state.scroller;
 		if (!scroller) return;
@@ -2778,11 +2813,11 @@
 		const tools = document.createElement("div");
 		tools.className = "dscf-msgnav-tools";
 		const treeBtn = createBarButton("dscf-msgnav-tool dscf-msgnav-treebtn", TREE_ICON, "展开节点树", toggleTree);
-		tools.append(treeBtn, createBarButton("dscf-msgnav-tool", TO_TOP_ICON, "跳到顶部", () => jumpToEdge("top")), createBarButton("dscf-msgnav-tool", TO_BOTTOM_ICON, "跳到底部", () => jumpToEdge("bottom")), createBarButton("dscf-msgnav-close", CLOSE_ICON, "临时隐藏（刷新后恢复）", () => {
+		tools.append(createBarButton("dscf-msgnav-hidebtn", EYE_OFF_ICON, "临时隐藏（刷新后恢复）", () => {
 			state.dismissed = true;
 			syncVisibility();
 		}));
-		bar.append(grip, tools);
+		bar.append(grip, treeBtn, tools);
 		bar.addEventListener("pointerdown", startNavDrag);
 		const items = document.createElement("div");
 		items.className = "dscf-msgnav-items";
@@ -2932,14 +2967,14 @@
 		const card = state.card.getBoundingClientRect();
 		return x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
 	}
+	var CARET_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M6.2 3.6 10.6 8l-4.4 4.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	var QUESTION_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.1\" r=\".75\" fill=\"currentColor\"/></svg>";
 	var ANSWER_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M5 11.6 8 3.8l3 7.8M6.1 9h3.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	var ROOT_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/></svg>";
 	var TREE_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"11\" cy=\"6.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><circle cx=\"11\" cy=\"11.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/></svg>";
-	var CLOSE_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4.4 4.4l7.2 7.2M11.6 4.4l-7.2 7.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>";
+	var EYE_OFF_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.9 8S4.4 4.3 8 4.3 14.1 8 14.1 8 11.6 11.7 8 11.7 1.9 8 1.9 8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><circle cx=\"8\" cy=\"8\" r=\"1.9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><path d=\"M3.2 12.8 12.8 3.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>";
 	var GRIP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"currentColor\"><circle cx=\"6\" cy=\"4.5\" r=\"1\"/><circle cx=\"10\" cy=\"4.5\" r=\"1\"/><circle cx=\"6\" cy=\"8\" r=\"1\"/><circle cx=\"10\" cy=\"8\" r=\"1\"/><circle cx=\"6\" cy=\"11.5\" r=\"1\"/><circle cx=\"10\" cy=\"11.5\" r=\"1\"/></g></svg>";
 	var TO_TOP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
-	var TO_BOTTOM_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3.5 12.4h9M8 2.8v7M5.3 7.1 8 9.8l2.7-2.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	function createBarButton(className, icon, label, onClick) {
 		const button = document.createElement("button");
 		button.type = "button";
@@ -3290,10 +3325,21 @@
 		rootCell.className = "dscf-msgnav-item dscf-msgnav-branchcell is-root";
 		rootCell.dataset.key = ROOT_KEY;
 		rootCell.dataset.trackKey = ROOT_KEY;
+		const topBtn = document.createElement("button");
+		topBtn.type = "button";
+		topBtn.className = "dscf-msgnav-topbtn";
+		topBtn.title = "跳到顶部";
+		topBtn.setAttribute("aria-label", "跳到顶部");
+		topBtn.innerHTML = TO_TOP_ICON;
+		topBtn.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openNav();
+			jumpToRoot();
+		});
 		const rootText = document.createElement("span");
 		rootText.className = "dscf-msgnav-text";
 		rootText.textContent = "会话开始";
-		rootCell.append(rootText);
+		rootCell.append(topBtn, rootText);
 		rootCell.title = "回到会话顶部";
 		rootCell.onclick = jumpToRoot;
 		rootRow.append(rootCell);
@@ -3343,12 +3389,18 @@
 		cell.dataset.trackKey = key;
 		cell.dataset.messageId = node.id;
 		if (isAnswer) cell.dataset.owner = node.parentId;
+		const caret = document.createElement("span");
+		caret.className = "dscf-msgnav-caret";
+		caret.setAttribute("aria-hidden", "true");
+		if (node.children.length) caret.innerHTML = CARET_ICON;
 		const text = document.createElement("span");
 		text.className = "dscf-msgnav-text";
 		text.textContent = node.text || "（无正文）";
 		text.title = node.text || "";
 		cell.title = node.text || "";
-		cell.replaceChildren(text);
+		if (isAnswer) cell.replaceChildren(text);
+		else cell.replaceChildren(caret, text);
+		cell.classList.toggle("is-expanded", !isAnswer && state.branchExpanded.has(node.id));
 		cell.onclick = () => {
 			openNav();
 			if (off) {
@@ -3910,12 +3962,16 @@
 		jump.type = "button";
 		jump.className = "dscf-msgnav-jump";
 		jump.setAttribute("aria-label", jumpLabel(entry));
+		const caret = document.createElement("span");
+		caret.className = "dscf-msgnav-caret";
+		caret.setAttribute("aria-hidden", "true");
+		if (entry.replies.length) caret.innerHTML = CARET_ICON;
 		const text = document.createElement("span");
 		text.className = "dscf-msgnav-text";
 		text.textContent = entry.text || "（无正文）";
 		text.title = entry.text || "";
 		jump.append(text);
-		row.replaceChildren(jump);
+		row.replaceChildren(caret, jump);
 		row.onclick = () => {
 			if (state.activeKey === entry.key && entry.replies.length) {
 				setEntryExpanded(entry.key, !state.expanded.has(entry.key));
