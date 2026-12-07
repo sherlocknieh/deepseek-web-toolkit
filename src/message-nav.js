@@ -1022,7 +1022,7 @@ const CARET_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false
     + ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
     + '</svg>';
 
-// [问/答图标]：提问是圆圈问号、回答是圆圈内字母 A，不依赖图标字体
+// [问/答图标]：提问是圆圈问号，回答是带尾巴的气泡；轮廓一圆一方，不依赖图标字体
 const QUESTION_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
     + '<path d="M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2" fill="none"'
@@ -1031,9 +1031,11 @@ const QUESTION_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="fa
     + '</svg>';
 
 const ANSWER_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
-    + '<path d="M5 11.6 8 3.8l3 7.8M6.1 9h3.8" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '<path d="M4 3.2h8a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-2.2 2.2H7.2'
+    + 'L4.4 14v-2.4H4a2.2 2.2 0 0 1-2.2-2.2v-4A2.2 2.2 0 0 1 4 3.2Z" fill="none"'
+    + ' stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>'
+    + '<path d="M5 7.6h6" fill="none" stroke="currentColor" stroke-width="1.3"'
+    + ' stroke-linecap="round"/>'
     + '</svg>';
 
 // 根节点「跳到顶部」：与问答图标同尺寸的空心圆环
@@ -1306,7 +1308,7 @@ const BRANCH_ROW_H = 34;
 const BRANCH_LANE = 18;
 // 轨道列宽（34px）的一半：最外侧车道与轨道圆点同一条竖线，展开/收起不横跳
 const BRANCH_EDGE = 17;
-// 竖线在节点图标上下各留的空隙，线不穿过问号/字母 A
+// 竖线在节点图标上下各留的空隙，线不穿过问号/气泡
 const BRANCH_ICON_GAP = 5;
 
 // 车道按子树分块：每棵子树占一段连续列，最后一个兄弟接父列（贴边），

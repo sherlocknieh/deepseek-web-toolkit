@@ -490,7 +490,7 @@ export function addCSSClass() {
         }
 
         /* 竖轨画在每一行上：滚动和行增删都跟着行对齐，不会脱离节点图标。
-           每行拆成上下两段，在 12px 图标上下各留 5px 空隙，线不穿过问号/字母 A。
+           每行拆成上下两段，在 12px 图标上下各留 5px 空隙，线不穿过问号/气泡。
            线宽、颜色、透明度与节点树 SVG 连线一致 */
         .dscf-msgnav-trackrow::before,
         .dscf-msgnav-trackrow::after {
@@ -537,7 +537,7 @@ export function addCSSClass() {
             display: none;
         }
 
-        /* 轨道节点是圆形问答图标：提问是圆圈问号、回答是圆圈内字母 A；
+        /* 轨道节点是问答图标：提问是圆圈问号、回答是带尾巴的气泡；
            根节点「跳到顶部」不是问答，用一个空心圆环 */
         .dscf-msgnav-trackdot {
             position: absolute;
