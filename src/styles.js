@@ -509,7 +509,7 @@ export function addCSSClass() {
         }
 
         /* 轨道节点是圆形问答图标：提问是圆圈问号、回答是圆圈内字母 A；
-           根节点「会话开始」不是问答，用一个空心圆环 */
+           根节点「跳到顶部」不是问答，用一个空心圆环 */
         .dscf-msgnav-trackdot {
             position: absolute;
             left: 50%;
@@ -724,7 +724,7 @@ export function addCSSClass() {
             color: var(--dscf-nav-title);
         }
 
-        /* [分支图根行] 「会话开始」左侧的跳到顶部按钮 */
+        /* [分支图根行] 「跳到顶部」左侧的跳到顶部按钮 */
         .dscf-msgnav-topbtn {
             flex: 0 0 14px;
             display: inline-flex;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0024
+// @version      2026.12.08.0029
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -594,7 +594,7 @@
         }
 
         /* 轨道节点是圆形问答图标：提问是圆圈问号、回答是圆圈内字母 A；
-           根节点「会话开始」不是问答，用一个空心圆环 */
+           根节点「跳到顶部」不是问答，用一个空心圆环 */
         .dscf-msgnav-trackdot {
             position: absolute;
             left: 50%;
@@ -809,7 +809,7 @@
             color: var(--dscf-nav-title);
         }
 
-        /* [分支图根行] 「会话开始」左侧的跳到顶部按钮 */
+        /* [分支图根行] 「跳到顶部」左侧的跳到顶部按钮 */
         .dscf-msgnav-topbtn {
             flex: 0 0 14px;
             display: inline-flex;
@@ -3371,7 +3371,7 @@
 		});
 		const rootText = document.createElement("span");
 		rootText.className = "dscf-msgnav-text";
-		rootText.textContent = "会话开始";
+		rootText.textContent = "跳到顶部";
 		rootCell.append(topBtn, rootText);
 		rootCell.title = "回到会话顶部";
 		rootCell.onclick = jumpToRoot;
@@ -3844,7 +3844,7 @@
 		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (displayKey === ROOT_KEY ? " is-active" : " is-off");
 		rootDot.innerHTML = ROOT_ICON;
 		rootDot.dataset.key = ROOT_KEY;
-		rootDot.dataset.preview = "会话开始";
+		rootDot.dataset.preview = "跳到顶部";
 		rootDot.title = "回到会话顶部";
 		rootDot.addEventListener("click", (event) => {
 			event.stopPropagation();
@@ -3935,7 +3935,7 @@
 		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (displayKey === ROOT_KEY ? " is-active" : " is-off");
 		rootDot.innerHTML = ROOT_ICON;
 		rootDot.dataset.key = ROOT_KEY;
-		rootDot.dataset.preview = "会话开始";
+		rootDot.dataset.preview = "跳到顶部";
 		rootDot.title = "回到会话顶部";
 		rootDot.style.left = `${xAt(0)}px`;
 		rootDot.addEventListener("click", (event) => {

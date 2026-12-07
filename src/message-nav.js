@@ -1030,7 +1030,7 @@ const ANSWER_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="fals
     + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
     + '</svg>';
 
-// 根节点「会话开始」：与问答图标同尺寸的空心圆环
+// 根节点「跳到顶部」：与问答图标同尺寸的空心圆环
 const ROOT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
     + '</svg>';
@@ -1062,7 +1062,7 @@ const GRIP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"
     + '</g>'
     + '</svg>';
 
-// [分支图根行] 跳到顶部：一条顶端横线 + 向上箭头，放在「会话开始」左侧
+// [分支图根行] 跳到顶部：一条顶端横线 + 向上箭头，放在「跳到顶部」左侧
 const TO_TOP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<path d="M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7" fill="none" stroke="currentColor"'
     + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
@@ -1611,7 +1611,7 @@ function renderBranchRows() {
     });
     const rootText = document.createElement('span');
     rootText.className = 'dscf-msgnav-text';
-    rootText.textContent = '会话开始';
+    rootText.textContent = '跳到顶部';
     rootCell.append(topBtn, rootText);
     rootCell.title = '回到会话顶部';
     rootCell.onclick = jumpToRoot;
@@ -2240,7 +2240,7 @@ function renderBranchRail() {
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
     rootDot.innerHTML = ROOT_ICON;
     rootDot.dataset.key = ROOT_KEY;
-    rootDot.dataset.preview = '会话开始';
+    rootDot.dataset.preview = '跳到顶部';
     rootDot.title = '回到会话顶部';
     rootDot.addEventListener('click', event => {
         event.stopPropagation();
@@ -2348,7 +2348,7 @@ function renderBranchTree() {
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
     rootDot.innerHTML = ROOT_ICON;
     rootDot.dataset.key = ROOT_KEY;
-    rootDot.dataset.preview = '会话开始';
+    rootDot.dataset.preview = '跳到顶部';
     rootDot.title = '回到会话顶部';
     rootDot.style.left = `${xAt(0)}px`;
     rootDot.addEventListener('click', event => {
