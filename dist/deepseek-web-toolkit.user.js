@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0120
+// @version      2026.12.08.0123
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -407,6 +407,10 @@
         }
 
         .dscf-msgnav.is-rail-drag:not(.is-open) .dscf-msgnav-bar {
+            width: 0;
+            min-width: 0;
+            padding: 0;
+            overflow: hidden;
             opacity: 0;
         }
 
@@ -503,12 +507,12 @@
             pointer-events: none;
         }
 
-        /* 收起态从轨道起拖：透明的预览列临时收成 0 宽，夹取与吸附按 34px 轨道算；
-           行高仍由条目撑着，面板高度不变 */
-        .dscf-msgnav.is-rail-drag .dscf-msgnav-body .dscf-msgnav-items {
+        /* 收起态从轨道起拖：预览列与顶栏只收水平宽度，夹取与吸附按 34px 轨道算；
+           保留上下内边距和顶栏高度，面板高度不变，按下时不会上下跳 */
+        .dscf-msgnav.is-rail-drag:not(.is-open) .dscf-msgnav-body .dscf-msgnav-items {
             flex: 0 0 0;
             width: 0;
-            padding: 0;
+            padding: 6px 0;
             overflow: hidden;
         }
 

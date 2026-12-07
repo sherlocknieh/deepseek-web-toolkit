@@ -322,6 +322,10 @@ export function addCSSClass() {
         }
 
         .dscf-msgnav.is-rail-drag:not(.is-open) .dscf-msgnav-bar {
+            width: 0;
+            min-width: 0;
+            padding: 0;
+            overflow: hidden;
             opacity: 0;
         }
 
@@ -418,12 +422,12 @@ export function addCSSClass() {
             pointer-events: none;
         }
 
-        /* 收起态从轨道起拖：透明的预览列临时收成 0 宽，夹取与吸附按 34px 轨道算；
-           行高仍由条目撑着，面板高度不变 */
-        .dscf-msgnav.is-rail-drag .dscf-msgnav-body .dscf-msgnav-items {
+        /* 收起态从轨道起拖：预览列与顶栏只收水平宽度，夹取与吸附按 34px 轨道算；
+           保留上下内边距和顶栏高度，面板高度不变，按下时不会上下跳 */
+        .dscf-msgnav.is-rail-drag:not(.is-open) .dscf-msgnav-body .dscf-msgnav-items {
             flex: 0 0 0;
             width: 0;
-            padding: 0;
+            padding: 6px 0;
             overflow: hidden;
         }
 
