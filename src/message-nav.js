@@ -2488,10 +2488,8 @@ function syncTrackActive() {
     [state.track, state.tree].forEach(scope => {
         scope?.querySelectorAll('.dscf-msgnav-trackdot').forEach(dot => {
             dot.classList.toggle('is-active', dot.dataset.key === displayKey);
-            if (branchMode) {
-                dot.classList.toggle('is-off',
-                    !!displayKey && dot.dataset.key !== displayKey);
-            }
+            dot.classList.toggle('is-off',
+                !!displayKey && dot.dataset.key !== displayKey);
         });
     });
 
