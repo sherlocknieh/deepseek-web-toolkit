@@ -2893,12 +2893,10 @@ function startNavDrag(event) {
     };
     // 收起态从轨道起拖时保持胶囊外观，不冒出顶栏和实色面板
     state.root.classList.add(fromTrack ? 'is-track-dragging' : 'is-dragging');
-    captureEl.setPointerCapture?.(event.pointerId);
 
     window.addEventListener('pointermove', moveNavDrag);
     window.addEventListener('pointerup', endNavDrag);
     window.addEventListener('pointercancel', endNavDrag);
-    event.preventDefault();
 }
 
 function moveNavDrag(event) {
@@ -2907,9 +2905,12 @@ function moveNavDrag(event) {
 
     const cardLeft = clampNavLeft(event.clientX - drag.offsetX);
     const cardTop = clampNavTop(event.clientY - drag.offsetY);
-    if (!drag.moved && Math.hypot(cardLeft - drag.cardLeft, cardTop - drag.cardTop) < 3) return;
-
-    drag.moved = true;
+    if (!drag.moved) {
+        if (Math.hypot(cardLeft - drag.cardLeft, cardTop - drag.cardTop) < 3) return;
+        // 超过阈值才捕获指针：按下就捕获会让 pointerup 的 click 落在轨道上，圆点点击失效
+        drag.moved = true;
+        drag.captureEl?.setPointerCapture?.(drag.pointerId);
+    }
     drag.cardLeft = cardLeft;
     drag.cardTop = cardTop;
     positionNavCard(drag.side, cardLeft, cardTop);

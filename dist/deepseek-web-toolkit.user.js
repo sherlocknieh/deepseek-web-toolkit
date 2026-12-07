@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0123
+// @version      2026.12.08.0125
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -4388,19 +4388,20 @@
 			moved: false
 		};
 		state.root.classList.add(fromTrack ? "is-track-dragging" : "is-dragging");
-		captureEl.setPointerCapture?.(event.pointerId);
 		window.addEventListener("pointermove", moveNavDrag);
 		window.addEventListener("pointerup", endNavDrag);
 		window.addEventListener("pointercancel", endNavDrag);
-		event.preventDefault();
 	}
 	function moveNavDrag(event) {
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
 		const cardLeft = clampNavLeft(event.clientX - drag.offsetX);
 		const cardTop = clampNavTop(event.clientY - drag.offsetY);
-		if (!drag.moved && Math.hypot(cardLeft - drag.cardLeft, cardTop - drag.cardTop) < 3) return;
-		drag.moved = true;
+		if (!drag.moved) {
+			if (Math.hypot(cardLeft - drag.cardLeft, cardTop - drag.cardTop) < 3) return;
+			drag.moved = true;
+			drag.captureEl?.setPointerCapture?.(drag.pointerId);
+		}
 		drag.cardLeft = cardLeft;
 		drag.cardTop = cardTop;
 		positionNavCard(drag.side, cardLeft, cardTop);
