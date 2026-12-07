@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0114
+// @version      2026.12.08.0118
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -523,6 +523,11 @@
             padding: 6px 0;
             box-sizing: border-box;
             pointer-events: auto;
+            cursor: grab;
+        }
+
+        .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
+            cursor: grabbing;
         }
 
         .dscf-msgnav-trackrow {
@@ -2882,6 +2887,7 @@
 		root.addEventListener("click", () => {
 			if (!root.classList.contains("is-open")) openNav();
 		});
+		track.addEventListener("pointerdown", startNavDrag);
 		track.addEventListener("pointerover", (event) => {
 			if (!state.root || state.drag) return;
 			const hit = event.target.closest?.(".dscf-msgnav-trackdot");
@@ -4333,25 +4339,30 @@
 		}, 320);
 	}
 	function startNavDrag(event) {
-		if (event.button !== 0 || !state.root || !state.bar || !state.card) return;
+		if (event.button !== 0 || !state.root || !state.card) return;
 		if (event.target.closest?.("button")) return;
+		const fromTrack = event.currentTarget === state.track;
+		hidePreview();
 		clearTimeout(state.flyTimer);
 		state.flyTimer = null;
 		state.root.classList.remove("is-flying");
 		const side = state.position?.side === "left" ? "left" : "right";
 		const card = state.card.getBoundingClientRect();
 		positionNavCard(side, card.left, card.top);
+		const captureEl = event.currentTarget instanceof Element ? event.currentTarget : state.card;
 		state.drag = {
 			pointerId: event.pointerId,
 			side,
+			fromTrack,
+			captureEl,
 			offsetX: event.clientX - card.left,
 			offsetY: event.clientY - card.top,
 			cardLeft: card.left,
 			cardTop: card.top,
 			moved: false
 		};
-		state.root.classList.add("is-dragging");
-		state.bar.setPointerCapture?.(event.pointerId);
+		state.root.classList.add(fromTrack ? "is-track-dragging" : "is-dragging");
+		captureEl.setPointerCapture?.(event.pointerId);
 		window.addEventListener("pointermove", moveNavDrag);
 		window.addEventListener("pointerup", endNavDrag);
 		window.addEventListener("pointercancel", endNavDrag);
@@ -4368,14 +4379,24 @@
 		drag.cardTop = cardTop;
 		positionNavCard(drag.side, cardLeft, cardTop);
 	}
+	function swallowNextClick() {
+		const swallow = (event) => {
+			window.removeEventListener("click", swallow, true);
+			event.stopPropagation();
+			event.preventDefault();
+		};
+		window.addEventListener("click", swallow, true);
+		setTimeout(() => window.removeEventListener("click", swallow, true), 0);
+	}
 	function endNavDrag(event) {
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId) return;
 		state.drag = null;
-		state.root?.classList.remove("is-dragging");
-		if (state.bar?.hasPointerCapture?.(drag.pointerId)) state.bar.releasePointerCapture(drag.pointerId);
+		state.root?.classList.remove("is-dragging", "is-track-dragging");
+		if (drag.captureEl?.hasPointerCapture?.(drag.pointerId)) drag.captureEl.releasePointerCapture(drag.pointerId);
 		stopNavDragListeners();
 		if (!drag.moved || !state.root || !state.card) return;
+		if (drag.fromTrack) swallowNextClick();
 		const width = state.card.offsetWidth;
 		const side = event.type === "pointercancel" ? drag.side : drag.cardLeft + width / 2 < window.innerWidth / 2 ? "left" : "right";
 		flyNavTo(side, side === "left" ? navLeftSnap() : Math.max(navLeftBound(), navMaxLeft() - NAV_EDGE), clampNavTop(drag.cardTop));

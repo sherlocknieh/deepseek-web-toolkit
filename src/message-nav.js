@@ -860,6 +860,9 @@ function ensureDom() {
         if (!root.classList.contains('is-open')) openNav();
     });
 
+    // 轨道也能直接起拖移动面板；没移动的单击仍走下面的展开/跳转
+    track.addEventListener('pointerdown', startNavDrag);
+
     // 收起态悬停轨道圆点：弹单条预览，并高亮预览列里对应的那一条
     track.addEventListener('pointerover', event => {
         if (!state.root || state.drag) return;
@@ -2852,12 +2855,16 @@ function flyNavTo(side, cardLeft, cardTop) {
     }, NAV_FLY_MS + 60);
 }
 
-// [导航顶栏] 拖动：按下记录指针与卡片的相对位置，超过阈值后卡片按指针双轴移动；
+// [导航顶栏/节点轨道] 拖动：按下记录指针与卡片的相对位置，超过阈值后卡片按指针双轴移动；
 // 松手按卡片中线所在半屏吸附左/右边缘并滑过去。事件挂到 window，指针移出胶囊也不丢
 function startNavDrag(event) {
-    if (event.button !== 0 || !state.root || !state.bar || !state.card) return;
+    if (event.button !== 0 || !state.root || !state.card) return;
     // 顶栏上的按钮各自处理点击，按下时不要起拖
     if (event.target.closest?.('button')) return;
+
+    const fromTrack = event.currentTarget === state.track;
+    // 从轨道起拖时先收起悬停预览，免得预览跟着面板一路飘
+    hidePreview();
 
     // 飞行途中再次按下：停在当前视觉位置，从半路接着拖
     clearTimeout(state.flyTimer);
@@ -2868,17 +2875,21 @@ function startNavDrag(event) {
     const card = state.card.getBoundingClientRect();
     positionNavCard(side, card.left, card.top);
 
+    const captureEl = event.currentTarget instanceof Element ? event.currentTarget : state.card;
     state.drag = {
         pointerId: event.pointerId,
         side,
+        fromTrack,
+        captureEl,
         offsetX: event.clientX - card.left,
         offsetY: event.clientY - card.top,
         cardLeft: card.left,
         cardTop: card.top,
         moved: false
     };
-    state.root.classList.add('is-dragging');
-    state.bar.setPointerCapture?.(event.pointerId);
+    // 收起态从轨道起拖时保持胶囊外观，不冒出顶栏和实色面板
+    state.root.classList.add(fromTrack ? 'is-track-dragging' : 'is-dragging');
+    captureEl.setPointerCapture?.(event.pointerId);
 
     window.addEventListener('pointermove', moveNavDrag);
     window.addEventListener('pointerup', endNavDrag);
@@ -2900,17 +2911,29 @@ function moveNavDrag(event) {
     positionNavCard(drag.side, cardLeft, cardTop);
 }
 
+// 轨道拖动松手后浏览器还会补一次 click：吞掉它，避免顺带展开面板或跳转
+function swallowNextClick() {
+    const swallow = event => {
+        window.removeEventListener('click', swallow, true);
+        event.stopPropagation();
+        event.preventDefault();
+    };
+    window.addEventListener('click', swallow, true);
+    setTimeout(() => window.removeEventListener('click', swallow, true), 0);
+}
+
 function endNavDrag(event) {
     const drag = state.drag;
     if (!drag || event.pointerId !== drag.pointerId) return;
 
     state.drag = null;
-    state.root?.classList.remove('is-dragging');
-    if (state.bar?.hasPointerCapture?.(drag.pointerId)) {
-        state.bar.releasePointerCapture(drag.pointerId);
+    state.root?.classList.remove('is-dragging', 'is-track-dragging');
+    if (drag.captureEl?.hasPointerCapture?.(drag.pointerId)) {
+        drag.captureEl.releasePointerCapture(drag.pointerId);
     }
     stopNavDragListeners();
     if (!drag.moved || !state.root || !state.card) return;
+    if (drag.fromTrack) swallowNextClick();
 
     const width = state.card.offsetWidth;
     // 取消（如系统手势打断）时留在原吸附边，不按可能为 0 的指针位置重算

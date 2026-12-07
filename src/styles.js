@@ -438,6 +438,11 @@ export function addCSSClass() {
             padding: 6px 0;
             box-sizing: border-box;
             pointer-events: auto;
+            cursor: grab;
+        }
+
+        .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
+            cursor: grabbing;
         }
 
         .dscf-msgnav-trackrow {
