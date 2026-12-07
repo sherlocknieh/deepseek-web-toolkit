@@ -48,7 +48,8 @@ function metadata(version) {
         description: project.description,
         author: project.author,
         license: project.license,
-        icon: ICON,
+        // 手写 project.config.js 的 icon 优先；留空才回退内置 SVG 内联值
+        icon: project.icon || ICON,
         // @match 由 project.config.js 的 sites 表统一生成
         match: project.sites,
         grant: project.grant ?? 'none',

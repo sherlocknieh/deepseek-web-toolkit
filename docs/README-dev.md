@@ -48,8 +48,8 @@
 | `src/folder.js` | 整目录子树改名与占位迁移（拖动与重命名共用） |
 | `src/styles.js` | 注入目录/拖动/导航样式；图标字体单独按需加载 |
 | `src/utils.js` | 启动等待 |
-| `project.config.js` | 脚本元数据：`@match`、`@grant`、输出文件名、更新地址 |
-| `src/assets/icon.svg` | 脚本图标，构建时内联成 data URI |
+| `project.config.js` | 脚本元数据：`@match`、`@grant`、`@icon`、输出文件名、更新地址 |
+| `src/assets/icon.svg` | 内置脚本图标；`project.config.js` 的 `icon` 为空时才内联成 data URI |
 | `.dev/userscript.mjs` | 自建 userscript 插件：IIFE 打包、生成元数据头、按产物补 `@grant` |
 | `.dev/build.mjs` | 构建入口：升版本 → 构建，失败还原版本 |
 | `.dev/dev.mjs` | 调试服务：watch 构建到 `.dev/build/`，提供 `install.user.js` |

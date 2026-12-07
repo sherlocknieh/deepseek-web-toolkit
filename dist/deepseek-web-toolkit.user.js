@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0048
+// @version      2026.12.08.0109
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -2651,6 +2651,10 @@
 			};
 			entries.push(current);
 		} else if (current) current.replies.push(item);
+		else entries.push({
+			...item,
+			replies: []
+		});
 		return entries;
 	}
 	function makeSignature(entries) {
@@ -3020,7 +3024,8 @@
 	}
 	function jumpLabel(entry) {
 		const text = entry.text || "（无正文）";
-		if (!entry.replies.length) return "跳到提问：" + text;
+		const noun = isUserEntry(entry) ? "提问" : "消息";
+		if (!entry.replies.length) return "跳到" + noun + "：" + text;
 		return "跳到提问（" + entry.replies.length + " 条回答）：" + text;
 	}
 	function messageKey(id) {
@@ -3744,7 +3749,18 @@
 		const nextByKey = new Map();
 		const nextGroups = [];
 		const nextGroupsByKey = new Map();
-		let cursor = state.list.firstElementChild;
+		const rootGroup = state.groupsByKey.get(ROOT_KEY) || document.createElement("div");
+		rootGroup.className = "dscf-msgnav-group";
+		rootGroup.dataset.key = ROOT_KEY;
+		const rootRow = state.rowsByKey.get(ROOT_KEY) || document.createElement("div");
+		fillRootRow(rootRow);
+		if (rootGroup.firstElementChild !== rootRow) rootGroup.replaceChildren(rootRow);
+		nextGroups.push(rootGroup);
+		nextGroupsByKey.set(ROOT_KEY, rootGroup);
+		nextRows.push(rootRow);
+		nextByKey.set(ROOT_KEY, rootRow);
+		if (state.list.firstElementChild !== rootGroup) state.list.insertBefore(rootGroup, state.list.firstElementChild);
+		let cursor = rootGroup.nextElementSibling;
 		const placeGroup = (group) => {
 			nextGroups.push(group);
 			nextGroupsByKey.set(group.dataset.key, group);
@@ -3812,6 +3828,24 @@
 			dot
 		};
 	}
+	function makeRootTrackRow() {
+		const row = document.createElement("div");
+		row.className = "dscf-msgnav-trackrow is-track-first";
+		row.dataset.trackKey = ROOT_KEY;
+		const dot = document.createElement("span");
+		dot.className = "dscf-msgnav-trackdot is-user is-rootdot" + (displayActiveKey() === ROOT_KEY ? " is-active" : "");
+		dot.innerHTML = ROOT_ICON;
+		dot.dataset.key = ROOT_KEY;
+		dot.dataset.preview = "跳到顶部";
+		dot.title = "回到会话顶部";
+		dot.addEventListener("click", (event) => {
+			event.stopPropagation();
+			openNav();
+			jumpToRoot();
+		});
+		row.append(dot);
+		return row;
+	}
 	function renderTrack() {
 		ensureDom();
 		if (state.branch?.hasTree) {
@@ -3821,12 +3855,12 @@
 		if (!state.track) return;
 		state.root.classList.remove("is-branch");
 		state.track.style.width = "";
-		const rows = [];
+		const rows = [makeRootTrackRow()];
 		const questionRows = [];
 		const displayKey = displayActiveKey();
 		state.entries.forEach((entry) => {
 			const question = makeTrackRow(entry.key, entry.text, {
-				user: true,
+				user: isUserEntry(entry),
 				active: entry.key === displayKey,
 				onClick: () => {
 					if (state.activeKey === entry.key && entry.replies.length) {
@@ -3932,11 +3966,11 @@
 		else renderLinearTree();
 	}
 	function renderLinearTree() {
-		const rows = [];
+		const rows = [makeRootTrackRow()];
 		const displayKey = displayActiveKey();
 		state.entries.forEach((entry) => {
 			const question = makeTrackRow(entry.key, entry.text, {
-				user: true,
+				user: isUserEntry(entry),
 				active: entry.key === displayKey,
 				onClick: () => {
 					if (state.activeKey === entry.key && entry.replies.length) {
@@ -4033,6 +4067,29 @@
 			row.classList.toggle("is-path-in", !!onPath);
 			row.classList.toggle("is-path-out", !!onPath && (!id || id !== activeId));
 		});
+	}
+	function fillRootRow(row) {
+		row.className = "dscf-msgnav-item is-root";
+		row.classList.toggle("is-active", displayActiveKey() === ROOT_KEY);
+		row.dataset.key = ROOT_KEY;
+		row.dataset.trackKey = ROOT_KEY;
+		delete row.dataset.parentKey;
+		row.title = "回到会话顶部";
+		const topBtn = document.createElement("button");
+		topBtn.type = "button";
+		topBtn.className = "dscf-msgnav-topbtn";
+		topBtn.title = "跳到顶部";
+		topBtn.setAttribute("aria-label", "跳到顶部");
+		topBtn.innerHTML = TO_TOP_ICON;
+		topBtn.addEventListener("click", (event) => {
+			event.stopPropagation();
+			jumpToRoot();
+		});
+		const text = document.createElement("span");
+		text.className = "dscf-msgnav-text";
+		text.textContent = "跳到顶部";
+		row.replaceChildren(topBtn, text);
+		row.onclick = jumpToRoot;
 	}
 	function fillItemRow(row, entry) {
 		const active = entry.key === displayActiveKey();

@@ -488,8 +488,9 @@ function mergeOrder(freshKeys) {
     return order;
 }
 
-// 导航只列提问；提问后面连续的每条回答各成一条子条目（一个提问可能有多条独立回答），
-// 夹在提问前面的回答被虚拟列表切掉提问时先当孤立项，等提问挂上来再归位
+// 导航只列提问；提问后面连续的每条回答各成一条子条目（一个提问可能有多条独立回答）。
+// 第一条提问之前的回答（角色开场白、只有续写的会话）不能丢：各成一条顶层条目，
+// 用回答图标排在提问前面，点击直接跳到该条
 function groupEntries(items) {
     const entries = [];
     let current = null;
@@ -499,6 +500,8 @@ function groupEntries(items) {
             entries.push(current);
         } else if (current) {
             current.replies.push(item);
+        } else {
+            entries.push({ ...item, replies: [] });
         }
     }
     return entries;
@@ -1080,10 +1083,11 @@ function createBarButton(className, icon, label, onClick) {
     return button;
 }
 
-// 提问行的无障碍文案：有回答时一并报出条数，回答行在预览列里直接显示
+// 顶层条目的无障碍文案：提问有回答时一并报出条数；首条提问前的回答不是提问，直接按消息报
 function jumpLabel(entry) {
     const text = entry.text || '（无正文）';
-    if (!entry.replies.length) return '跳到提问：' + text;
+    const noun = isUserEntry(entry) ? '提问' : '消息';
+    if (!entry.replies.length) return '跳到' + noun + '：' + text;
     return '跳到提问（' + entry.replies.length + ' 条回答）：' + text;
 }
 
@@ -2087,7 +2091,23 @@ function renderItems() {
     const nextByKey = new Map();
     const nextGroups = [];
     const nextGroupsByKey = new Map();
-    let cursor = state.list.firstElementChild;
+
+    // 线性列表也保留虚拟根节点：一行「跳到顶部」压在所有提问之前，点击回到会话顶部并只高亮根节点
+    const rootGroup = state.groupsByKey.get(ROOT_KEY) || document.createElement('div');
+    rootGroup.className = 'dscf-msgnav-group';
+    rootGroup.dataset.key = ROOT_KEY;
+    const rootRow = state.rowsByKey.get(ROOT_KEY) || document.createElement('div');
+    fillRootRow(rootRow);
+    if (rootGroup.firstElementChild !== rootRow) rootGroup.replaceChildren(rootRow);
+    nextGroups.push(rootGroup);
+    nextGroupsByKey.set(ROOT_KEY, rootGroup);
+    nextRows.push(rootRow);
+    nextByKey.set(ROOT_KEY, rootRow);
+    if (state.list.firstElementChild !== rootGroup) {
+        state.list.insertBefore(rootGroup, state.list.firstElementChild);
+    }
+
+    let cursor = rootGroup.nextElementSibling;
 
     // 分组按文档顺序排：已在正确位置就不动，其余插到游标前，等于原地移动元素而不销毁
     const placeGroup = group => {
@@ -2185,6 +2205,29 @@ function makeTrackRow(key, text, options = {}) {
     return { row, dot };
 }
 
+// 线性列表的根节点：空心圆环 + 「跳到顶部」，点击回到会话顶部并只高亮根
+function makeRootTrackRow() {
+    const row = document.createElement('div');
+    row.className = 'dscf-msgnav-trackrow is-track-first';
+    row.dataset.trackKey = ROOT_KEY;
+
+    const dot = document.createElement('span');
+    dot.className = 'dscf-msgnav-trackdot is-user is-rootdot'
+        + (displayActiveKey() === ROOT_KEY ? ' is-active' : '');
+    dot.innerHTML = ROOT_ICON;
+    dot.dataset.key = ROOT_KEY;
+    dot.dataset.preview = '跳到顶部';
+    dot.title = '回到会话顶部';
+    dot.addEventListener('click', event => {
+        event.stopPropagation();
+        openNav();
+        jumpToRoot();
+    });
+
+    row.append(dot);
+    return row;
+}
+
 // 列 1 节点轨：常驻的当前路径。普通列表里提问与回答各占一行，
 // 收起时只看提问，展开预览后回答行跟着出现
 function renderTrack() {
@@ -2197,12 +2240,13 @@ function renderTrack() {
     state.root.classList.remove('is-branch');
     state.track.style.width = '';
 
-    const rows = [];
+    const rows = [makeRootTrackRow()];
     const questionRows = [];
     const displayKey = displayActiveKey();
     state.entries.forEach(entry => {
         const question = makeTrackRow(entry.key, entry.text, {
-            user: true,
+            // 首条提问前的回答是顶层条目，用回答图标，不能画成提问
+            user: isUserEntry(entry),
             active: entry.key === displayKey,
             onClick: () => {
                 if (state.activeKey === entry.key && entry.replies.length) {
@@ -2328,11 +2372,12 @@ function renderTree() {
 
 // 普通列表的完整节点树：提问常显，回答随提问展开，行高与预览列一致
 function renderLinearTree() {
-    const rows = [];
+    const rows = [makeRootTrackRow()];
     const displayKey = displayActiveKey();
     state.entries.forEach(entry => {
         const question = makeTrackRow(entry.key, entry.text, {
-            user: true,
+            // 首条提问前的回答是顶层条目，用回答图标，不能画成提问
+            user: isUserEntry(entry),
             active: entry.key === displayKey,
             onClick: () => {
                 if (state.activeKey === entry.key && entry.replies.length) {
@@ -2460,6 +2505,35 @@ function syncTrackActive() {
         row.classList.toggle('is-path-in', !!onPath);
         row.classList.toggle('is-path-out', !!onPath && (!id || id !== activeId));
     });
+}
+
+// 线性列表的虚拟根节点：一行「跳到顶部」，与分支图的根行同义，
+// 打开时滚回会话顶部，高亮只留在根上
+function fillRootRow(row) {
+    row.className = 'dscf-msgnav-item is-root';
+    row.classList.toggle('is-active', displayActiveKey() === ROOT_KEY);
+    row.dataset.key = ROOT_KEY;
+    row.dataset.trackKey = ROOT_KEY;
+    delete row.dataset.parentKey;
+    row.title = '回到会话顶部';
+
+    const topBtn = document.createElement('button');
+    topBtn.type = 'button';
+    topBtn.className = 'dscf-msgnav-topbtn';
+    topBtn.title = '跳到顶部';
+    topBtn.setAttribute('aria-label', '跳到顶部');
+    topBtn.innerHTML = TO_TOP_ICON;
+    topBtn.addEventListener('click', event => {
+        event.stopPropagation();
+        jumpToRoot();
+    });
+
+    const text = document.createElement('span');
+    text.className = 'dscf-msgnav-text';
+    text.textContent = '跳到顶部';
+
+    row.replaceChildren(topBtn, text);
+    row.onclick = jumpToRoot;
 }
 
 function fillItemRow(row, entry) {
