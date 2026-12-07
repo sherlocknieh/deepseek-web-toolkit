@@ -170,6 +170,7 @@ export function addCSSClass() {
             --dscf-nav-border: transparent;
             --dscf-nav-shadow: 0 0 1px 0 rgba(0, 0, 0, 0.2), 0 0 4px 0 rgba(0, 0, 0, 0.02), 0 12px 32px 0 rgba(0, 0, 0, 0.08);
             --dscf-nav-title: #81858c;
+            --dscf-nav-muted: #5f656f;
             --dscf-nav-hover: #0f1115;
             --dscf-nav-line: rgba(0, 0, 0, 0.16);
             --dscf-nav-divider: rgba(0, 0, 0, 0.08);
@@ -198,7 +199,7 @@ export function addCSSClass() {
         /* 窄屏也让出位置而不是整个隐藏：收起时只是右侧一列 34px 宽的横线，展开是悬停操作，
            压住正文的范围有限，隐藏反而让窄屏用户完全用不到导航 */
 
-        /* 卡片宽度由「预览列 240 + 轨道列」自动决定：收起时透明、只漏出贴边轨道，
+        /* 卡片宽度由「预览列 240 + 贴边列」自动决定：收起时透明、只漏出贴边轨道，
            展开时条目不再横向跳动。高度由内容决定，容器不撑到固定 300px */
         .dscf-msgnav-list {
             position: relative;
@@ -214,7 +215,7 @@ export function addCSSClass() {
             transition: background-color 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
         }
 
-        /* [三列结构] 预览列与轨道列同处一个滚动容器：滚动其中一列，另一列逐行跟着走。
+        /* [滚动容器] 预览列与贴边列（轨道或节点树）同处一个滚动容器：滚动其中一列，另一列逐行跟着走。
            右吸附时预览在左、轨道贴右；左吸附时整组镜像（轨道贴左、预览在右） */
         .dscf-msgnav-body {
             display: flex;
@@ -392,7 +393,7 @@ export function addCSSClass() {
             pointer-events: none;
         }
 
-        /* 列 2 完整节点树：默认不占位，顶栏按钮打开后才插在轨道与预览列之间 */
+        /* 列 2 完整节点树：默认不占位，顶栏按钮打开后替代列 1 轨道，贴在屏幕内侧 */
         .dscf-msgnav-tree {
             position: relative;
             display: none;
@@ -405,6 +406,11 @@ export function addCSSClass() {
 
         .dscf-msgnav.is-tree .dscf-msgnav-tree {
             display: block;
+        }
+
+        /* 树视图展开后直接替代轨道：两列不并存，节点树占据贴边的那一列 */
+        .dscf-msgnav.is-tree .dscf-msgnav-track {
+            display: none;
         }
 
         /* 列 1 节点轨：常驻的当前路径，宽度总是 34px。
@@ -440,62 +446,74 @@ export function addCSSClass() {
             display: none;
         }
 
-        /* 竖轨画在每一行上：滚动和行增删都跟着行对齐，不会脱离圆点 */
-        .dscf-msgnav-trackrow:not(.is-branch)::before,
-        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch::before {
+        /* 竖轨画在每一行上：滚动和行增删都跟着行对齐，不会脱离节点图标。
+           每行拆成上下两段，在 12px 图标上下各留 5px 空隙，线不穿过问号/字母 A。
+           线宽、颜色、透明度与节点树 SVG 连线一致 */
+        .dscf-msgnav-trackrow::before,
+        .dscf-msgnav-trackrow::after {
             content: "";
             position: absolute;
-            top: 0;
-            bottom: 0;
             left: 50%;
-            width: 2px;
-            margin-left: -1px;
-            border-radius: 1px;
-            background-color: var(--dscf-nav-line);
-            opacity: 0.7;
+            width: 1.4px;
+            margin-left: -0.7px;
+            background-color: var(--dscf-nav-title);
+            opacity: 0.6;
         }
 
-        .dscf-msgnav-trackrow.is-track-first::before {
-            top: 50%;
+        /* 节点树的分支行用行内 SVG 画车道线，不用这根居中的竖轨 */
+        .dscf-msgnav-tree .dscf-msgnav-trackrow.is-branch::before,
+        .dscf-msgnav-tree .dscf-msgnav-trackrow.is-branch::after {
+            display: none;
         }
 
-        .dscf-msgnav-trackrow.is-track-last::before {
-            bottom: 50%;
+        .dscf-msgnav-trackrow::before {
+            top: 0;
+            bottom: calc(50% + 5px);
         }
 
-        /* 收起时回答行隐藏，竖轨要停在最后一颗提问圆点上 */
-        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-track-last::before {
+        .dscf-msgnav-trackrow::after {
+            top: calc(50% + 5px);
             bottom: 0;
         }
 
-        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-track-last-closed::before {
-            bottom: 50%;
+        /* 轨道是简化的节点树：竖轨线段按「选中项到根」的路径点亮，选中项之后不亮 */
+        .dscf-msgnav-trackrow.is-path-in::before,
+        .dscf-msgnav-trackrow.is-path-out::after {
+            background-color: var(--dscf-nav-active);
+            opacity: 0.9;
         }
 
-        /* 分支轨道自带「收起时整行连线」的高优先级选择器，会盖掉上面的首尾裁剪；
-           这里按同等的 5 个类补回来，竖轨仍停在首尾圆点中心（见 message-nav.md「节点轨」） */
-        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch.is-track-first::before {
-            top: 50%;
+        /* 竖轨只连第一颗到最后一颗节点：首行不留上半段，末行不留下半段 */
+        .dscf-msgnav-trackrow.is-track-first::before,
+        .dscf-msgnav-trackrow.is-track-last::after {
+            display: none;
         }
 
-        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-branch.is-track-last::before {
-            bottom: 50%;
+        /* 收起时回答行隐藏，末行实际停在最后一颗可见提问上 */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-trackrow.is-track-last-closed::after {
+            display: none;
         }
 
+        /* 轨道节点是圆形问答图标：提问是圆圈问号、回答是圆圈内字母 A；
+           根节点「会话开始」不是问答，用一个空心圆环 */
         .dscf-msgnav-trackdot {
             position: absolute;
             left: 50%;
             top: 50%;
             z-index: 1;
-            width: 7px;
-            height: 7px;
-            margin: -3.5px 0 0 -3.5px;
-            box-sizing: border-box;
-            border: 1.5px solid var(--dscf-nav-line);
-            border-radius: 50%;
-            background-color: var(--dscf-nav-solid);
+            width: 12px;
+            height: 12px;
+            margin: -6px 0 0 -6px;
+            /* 非选中图标用中性灰而不是 16%~20% 透明度的线色，深浅主题下都能看清 */
+            color: var(--dscf-nav-muted);
             cursor: pointer;
-            transition: border-color 0.2s ease, background-color 0.2s ease, transform 0.2s ease;
+            transition: color 0.2s ease, transform 0.2s ease;
+        }
+
+        .dscf-msgnav-trackdot svg {
+            display: block;
+            width: 100%;
+            height: 100%;
         }
 
         .dscf-msgnav-trackdot.is-branch {
@@ -503,55 +521,30 @@ export function addCSSClass() {
             transform: translate(-50%, -50%);
         }
 
-        .dscf-msgnav-trackdot.is-user {
-            background-color: var(--dscf-nav-active);
-            border-color: var(--dscf-nav-active);
-        }
-
-        .dscf-msgnav-trackdot.is-off {
-            background-color: var(--dscf-nav-solid);
-            border-color: var(--dscf-nav-line);
-        }
-
-        .dscf-msgnav-trackdot.is-user.is-off {
-            background-color: var(--dscf-nav-solid);
-            border-color: var(--dscf-nav-active);
-        }
-
         .dscf-msgnav-trackdot:not(.is-off) {
-            border-color: var(--dscf-nav-active);
+            color: var(--dscf-nav-active);
         }
 
         .dscf-msgnav-trackdot.is-active {
-            transform: scale(1.35);
+            transform: scale(1.2);
         }
 
         .dscf-msgnav-trackdot.is-branch.is-active {
-            transform: translate(-50%, -50%) scale(1.3);
+            transform: translate(-50%, -50%) scale(1.2);
         }
 
-        .dscf-msgnav-trackdot.is-rootdot {
-            width: 9px;
-            height: 9px;
-            margin: -4.5px 0 0 -4.5px;
-        }
-
-        .dscf-msgnav-trackdot.is-branch.is-rootdot {
-            margin: 0;
-        }
-
-        /* 两列联动：悬停预览列时轨道圆点放大，悬停轨道时预览行轻微着色 */
+        /* 两列联动：悬停预览列时轨道节点放大，悬停轨道时预览行轻微着色 */
         .dscf-msgnav-item.is-hover {
             background-color: rgba(103, 112, 254, 0.08);
             border-radius: 4px;
         }
 
         .dscf-msgnav-trackrow.is-hover .dscf-msgnav-trackdot {
-            transform: scale(1.35);
+            transform: scale(1.2);
         }
 
         .dscf-msgnav-trackrow.is-hover .dscf-msgnav-trackdot.is-branch {
-            transform: translate(-50%, -50%) scale(1.3);
+            transform: translate(-50%, -50%) scale(1.2);
         }
 
         /* 一项一条消息：行首是预览开关、中间是预览文字、行尾是横线；收起时文字和开关透明，
@@ -585,32 +578,7 @@ export function addCSSClass() {
             cursor: pointer;
         }
 
-        /* [问/答图标]: 每条标题左侧标出角色，收起时和文字一起透明 */
-        .dscf-msgnav-icon {
-            flex: 0 0 14px;
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 14px;
-            color: var(--dscf-nav-title);
-            opacity: 0;
-            transition: opacity 0.1s ease, color 0.2s ease;
-        }
-
-        .dscf-msgnav-icon svg {
-            display: block;
-            width: 12px;
-            height: 12px;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-icon {
-            opacity: 0.55;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-active .dscf-msgnav-icon {
-            color: var(--dscf-nav-active);
-            opacity: 1;
-        }
+        /* [问/答图标]: 文字条目只留正文，图标只出现在节点轨和节点树上 */
 
         /* 正文一行一条消息：提问显示提问、回答行显示该条回答；收起成横线时只留横线 */
         .dscf-msgnav-text {
@@ -641,49 +609,19 @@ export function addCSSClass() {
             display: none;
         }
 
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-group > .dscf-msgnav-item.is-sub {
+        .dscf-msgnav-group.is-expanded > .dscf-msgnav-item.is-sub {
             display: flex;
         }
 
-        /* 回答子条目：行首序号标明同一提问下的第几条，文字缩进一级、比提问矮一档，
-           点击跳到这条回答 */
+        /* 回答子条目：和提问左对齐，取消缩进，只保留矮一档的行高和字号 */
         .dscf-msgnav-item.is-sub {
             height: 24px;
-            padding-left: 16px;
             box-sizing: border-box;
-        }
-
-        .dscf-msgnav-item.is-sub .dscf-msgnav-jump {
-            padding-left: 8px;
         }
 
         .dscf-msgnav-item.is-sub .dscf-msgnav-text {
             font-size: 12px;
             line-height: 18px;
-        }
-
-        .dscf-msgnav-subindex {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 16px;
-            height: 16px;
-            border-radius: 999px;
-            color: var(--dscf-nav-title);
-            font-size: 10px;
-            line-height: 1;
-            font-variant-numeric: tabular-nums;
-            opacity: 0;
-            transition: opacity 0.1s ease, color 0.2s ease;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-subindex {
-            opacity: 0.55;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-sub.is-active .dscf-msgnav-subindex {
-            color: var(--dscf-nav-active);
-            opacity: 1;
         }
 
         /* [分支图]: DeepSeek 有兄弟版本时，右侧轨道列画完整车道树，
@@ -741,9 +679,8 @@ export function addCSSClass() {
             color: var(--dscf-nav-title);
         }
 
-        /* 预览列的一行正文：占满 240 宽，正文从图标后开始 */
-        .dscf-msgnav.is-branch .dscf-msgnav-branchcell,
-        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
+        /* 预览列的一行正文：占满 240 宽，提问和回答同左边界 */
+        .dscf-msgnav.is-branch .dscf-msgnav-branchcell {
             flex: 1 1 auto;
             height: 100%;
             min-width: 0;
@@ -764,11 +701,7 @@ export function addCSSClass() {
             text-overflow: ellipsis;
         }
 
-        /* 展开的回答是提问的子条目：正文整体缩进一级，字号也小一档 */
-        .dscf-msgnav.is-branch .dscf-msgnav-branchcell.is-sub {
-            padding-left: 36px;
-        }
-
+        /* 展开的回答和提问左对齐，不再缩进 */
         .dscf-msgnav-branchcell.is-sub .dscf-msgnav-text {
             font-size: 11.5px;
         }
@@ -778,17 +711,12 @@ export function addCSSClass() {
             border-radius: 4px;
         }
 
-        /* 非当前分支：文字和图标降一档透明度，悬停时再提亮 */
+        /* 非当前分支：文字降一档透明度，悬停时再提亮 */
         .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-text {
             opacity: 0.5;
         }
 
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off .dscf-msgnav-icon {
-            opacity: 0.3;
-        }
-
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-text,
-        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-icon {
+        .dscf-msgnav:is(.is-open, :has(:focus-visible), .is-flying) .dscf-msgnav-item.is-off:hover .dscf-msgnav-text {
             opacity: 1;
         }
 
@@ -811,6 +739,7 @@ export function addCSSClass() {
             --dscf-nav-solid: #232324;
             --dscf-nav-border: rgba(255, 255, 255, 0.06);
             --dscf-nav-title: #adb2b8;
+            --dscf-nav-muted: #b8bdc5;
             --dscf-nav-hover: #f9fafb;
             --dscf-nav-line: rgba(255, 255, 255, 0.2);
             --dscf-nav-divider: rgba(255, 255, 255, 0.08);
