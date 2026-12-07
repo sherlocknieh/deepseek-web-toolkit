@@ -1738,6 +1738,26 @@ function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+// 跨分支切换前先回到会话顶部：虚拟列表只挂载视口附近的行，
+// 分叉点的原生版本切换器经常还没渲染出来，直接按比例猜滚动位置容易落空；
+// 从根开始再逐段切更稳（docs/features/branch-graph.md「交互」）
+async function scrollBranchRoot() {
+    const scroller = state.scroller;
+    if (!scroller) return;
+    scroller.scrollTop = 0;
+    const model = state.branch;
+    const topId = model?.path?.[0]?.id || model?.roots?.[0]?.id || null;
+    const selector = topId
+        ? `[data-virtual-list-item-key="${topId}"]`
+        : '[data-virtual-list-item-key]';
+    const started = Date.now();
+    // 等顶部那条消息挂上，站点重渲染期间最多等 400ms
+    while (Date.now() - started < 400) {
+        if (document.querySelector(selector)) return;
+        await sleep(60);
+    }
+}
+
 // 目标块没挂载时先按它在消息表里的位置粗滚过去，再轮询等虚拟列表把它渲染出来
 async function ensureNodeRow(id, timeout) {
     const selector = `[data-virtual-list-item-key="${id}"]`;
@@ -1790,38 +1810,40 @@ function findSwitcher(row) {
 // 所以要重新按新的孩子 id 找到行和切换器，不能连续点旧节点
 async function switchAtNode(siblings, currentId, targetIndex) {
     let index = siblings.findIndex(node => node.id === currentId);
-    if (index < 0) return false;
+    if (index < 0) return { ok: false, moved: false };
 
     let row = await ensureNodeRow(currentId, 1200);
-    if (!row) return false;
+    if (!row) return { ok: false, moved: false };
     const first = findSwitcher(row);
-    if (!first) return false;
+    if (!first) return { ok: false, moved: false };
     // 文本里的序号才是原生左右顺序；用它对一下模型里的兄弟顺序
     index = first.index - 1;
 
+    let moved = false;
     for (let guard = 0; guard <= siblings.length && index !== targetIndex; guard += 1) {
         const switcher = findSwitcher(row);
-        if (!switcher) return false;
+        if (!switcher) return { ok: false, moved };
         const forward = index < targetIndex;
         const button = forward ? switcher.next : switcher.prev;
         if (!button || button.getAttribute('aria-disabled') === 'true'
-            || button.classList.contains('ds-button--disabled')) return false;
+            || button.classList.contains('ds-button--disabled')) return { ok: false, moved };
 
         button.click();
+        moved = true;
         index += forward ? 1 : -1;
         const expected = siblings[index];
-        if (!expected) return false;
+        if (!expected) return { ok: false, moved };
         await sleep(70);
 
         // 已经切到目标：目标行可能在视口外没挂载（例如切到较长的祖先分支后
         // 站点把滚动停在分支末端），这里不要求它当场出现，交给外层按 DOM 继续
-        if (index === targetIndex) return true;
+        if (index === targetIndex) return { ok: true, moved };
 
         // 还要在同一分叉里继续点：必须找到新的当前行才能拿到它的切换器
         row = await ensureNodeRow(expected.id, 1200);
-        if (!row) return false;
+        if (!row) return { ok: false, moved };
     }
-    return index === targetIndex;
+    return { ok: index === targetIndex, moved };
 }
 
 // 切分支后站点自己选的后续路径可能和模型里的默认不同：从当前视口里最深的
@@ -1856,6 +1878,10 @@ async function switchToBranch(target) {
             const path = model.path;
             if (path.some(node => node.id === target.id)) break;
 
+            // 第一段切换前先回到会话顶部：虚拟列表只挂载视口附近的行，
+            // 分叉行没挂上就找不到原生切换器（见 scrollBranchRoot）
+            if (guard === 0) await scrollBranchRoot();
+
             const targetPath = ancestorPath(model.nodes, target.id);
             let index = 0;
             while (index < path.length && index < targetPath.length
@@ -1875,8 +1901,13 @@ async function switchToBranch(target) {
             const targetIndex = siblings.findIndex(node => node.id === targetChild.id);
             if (targetIndex < 0) break;
 
-            const switched = await switchAtNode(siblings, currentChild.id, targetIndex);
-            if (!switched) break;
+            let result = await switchAtNode(siblings, currentChild.id, targetIndex);
+            // 一次都没点就失败：多半是行还没挂载，回根重来一次比原地重试稳
+            if (!result.ok && !result.moved) {
+                await scrollBranchRoot();
+                result = await switchAtNode(siblings, currentChild.id, targetIndex);
+            }
+            if (!result.ok) break;
 
             if (parentId) model.selected.set(parentId, targetChild.id);
             else model.selectedRoot = targetChild.id;

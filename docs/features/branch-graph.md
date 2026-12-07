@@ -39,6 +39,7 @@
 - 展开状态存在 `state.branchExpanded`（提问的消息 id）；点击已选中的提问切换，判断可见行和排车道都读它。
 - 点击当前路径上的提问：未选中先跳转选中；已选中的提问再点一次展开/收起它的回答。提问行首的折叠箭头随展开状态转向，回答展开后缩进到与提问正文首字对齐。点击回答跳转到该条；点击其他分支的图标先切换分支。
 - 切换分支时沿目标祖先链逐段找分叉，操作原生版本切换器（行内 `n / m` 文本两侧的 `role=button`，不依赖混淆 class），每次只切一段并等待重渲染，直到目标进入当前路径，再跳过去。
+- 切换前先回到会话顶部（`scrollBranchRoot`）：虚拟列表只挂载视口附近的行，分叉行的切换器常常还没渲染出来，直接按比例猜滚动位置容易落空；某一段仍找不到切换器时再回根重试一次。
 - 切到较长分支时站点会把滚动停在分支末端，目标行可能没挂载：`ensureNodeRow` 在轮询期间持续按消息表比例重摆滚动位置；已经切到目标时不要求目标行当场出现，交给外层按 DOM 继续下一段分叉。
 - 收起成节点轨时只留贴边竖轨与当前路径节点图标；悬停图标看单条预览，点击图标/预览跳转并展开预览列。完整车道树由顶栏分支按钮按需展开，展开后替代轨道，与预览列共用同一个滚动容器。
 
@@ -51,4 +52,4 @@
 ## 维护要点
 - 选择器只依赖 `data-virtual-list-item-key`、`history_messages` 的字段和原生切换器的 `n / m` 文本结构，不依赖混淆 class。
 - 车道分块、路径高亮、连线对齐三条硬约束见 [关键不变量](../README-dev.md#关键不变量)。
-- 关键函数：`buildBranchModel` / `buildBranchRows` / `buildBranchView` / `isBranchNodeVisible` / `branchLinesMarkup` / `renderBranchRows` / `renderBranchRail` / `renderBranchTree` / `renderTree` / `fillBranchCell` / `toggleBranchExpanded` / `switchToBranch` / `ensureNodeRow` / `syncSelectionFromDom` / `syncPathLines` / `selectedPathSet` / `displayActiveKey` / `beginBranchWait` / `endBranchWait`。
+- 关键函数：`buildBranchModel` / `buildBranchRows` / `buildBranchView` / `isBranchNodeVisible` / `branchLinesMarkup` / `renderBranchRows` / `renderBranchRail` / `renderBranchTree` / `renderTree` / `fillBranchCell` / `toggleBranchExpanded` / `switchToBranch` / `scrollBranchRoot` / `ensureNodeRow` / `syncSelectionFromDom` / `syncPathLines` / `selectedPathSet` / `displayActiveKey` / `beginBranchWait` / `endBranchWait`。

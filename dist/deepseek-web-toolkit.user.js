@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0045
+// @version      2026.12.08.0048
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -3462,6 +3462,19 @@
 	function sleep(ms) {
 		return new Promise((resolve) => setTimeout(resolve, ms));
 	}
+	async function scrollBranchRoot() {
+		const scroller = state.scroller;
+		if (!scroller) return;
+		scroller.scrollTop = 0;
+		const model = state.branch;
+		const topId = model?.path?.[0]?.id || model?.roots?.[0]?.id || null;
+		const selector = topId ? `[data-virtual-list-item-key="${topId}"]` : "[data-virtual-list-item-key]";
+		const started = Date.now();
+		while (Date.now() - started < 400) {
+			if (document.querySelector(selector)) return;
+			await sleep(60);
+		}
+	}
 	async function ensureNodeRow(id, timeout) {
 		const selector = `[data-virtual-list-item-key="${id}"]`;
 		let el = document.querySelector(selector);
@@ -3500,28 +3513,57 @@
 	}
 	async function switchAtNode(siblings, currentId, targetIndex) {
 		let index = siblings.findIndex((node) => node.id === currentId);
-		if (index < 0) return false;
+		if (index < 0) return {
+			ok: false,
+			moved: false
+		};
 		let row = await ensureNodeRow(currentId, 1200);
-		if (!row) return false;
+		if (!row) return {
+			ok: false,
+			moved: false
+		};
 		const first = findSwitcher(row);
-		if (!first) return false;
+		if (!first) return {
+			ok: false,
+			moved: false
+		};
 		index = first.index - 1;
+		let moved = false;
 		for (let guard = 0; guard <= siblings.length && index !== targetIndex; guard += 1) {
 			const switcher = findSwitcher(row);
-			if (!switcher) return false;
+			if (!switcher) return {
+				ok: false,
+				moved
+			};
 			const forward = index < targetIndex;
 			const button = forward ? switcher.next : switcher.prev;
-			if (!button || button.getAttribute("aria-disabled") === "true" || button.classList.contains("ds-button--disabled")) return false;
+			if (!button || button.getAttribute("aria-disabled") === "true" || button.classList.contains("ds-button--disabled")) return {
+				ok: false,
+				moved
+			};
 			button.click();
+			moved = true;
 			index += forward ? 1 : -1;
 			const expected = siblings[index];
-			if (!expected) return false;
+			if (!expected) return {
+				ok: false,
+				moved
+			};
 			await sleep(70);
-			if (index === targetIndex) return true;
+			if (index === targetIndex) return {
+				ok: true,
+				moved
+			};
 			row = await ensureNodeRow(expected.id, 1200);
-			if (!row) return false;
+			if (!row) return {
+				ok: false,
+				moved
+			};
 		}
-		return index === targetIndex;
+		return {
+			ok: index === targetIndex,
+			moved
+		};
 	}
 	function syncSelectionFromDom(model) {
 		let deepest = null;
@@ -3543,6 +3585,7 @@
 			for (let guard = 0; guard < 12; guard += 1) {
 				const path = model.path;
 				if (path.some((node) => node.id === target.id)) break;
+				if (guard === 0) await scrollBranchRoot();
 				const targetPath = ancestorPath(model.nodes, target.id);
 				let index = 0;
 				while (index < path.length && index < targetPath.length && path[index].id === targetPath[index].id) index += 1;
@@ -3554,7 +3597,12 @@
 				const siblings = parentId != null ? model.nodes.get(parentId)?.children || [] : model.roots;
 				const targetIndex = siblings.findIndex((node) => node.id === targetChild.id);
 				if (targetIndex < 0) break;
-				if (!await switchAtNode(siblings, currentChild.id, targetIndex)) break;
+				let result = await switchAtNode(siblings, currentChild.id, targetIndex);
+				if (!result.ok && !result.moved) {
+					await scrollBranchRoot();
+					result = await switchAtNode(siblings, currentChild.id, targetIndex);
+				}
+				if (!result.ok) break;
 				if (parentId) model.selected.set(parentId, targetChild.id);
 				else model.selectedRoot = targetChild.id;
 				await sleep(80);
