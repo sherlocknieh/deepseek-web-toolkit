@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0035
+// @version      2026.12.08.0042
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -3215,10 +3215,12 @@
 		const childrenOf = new Map();
 		const laneOf = new Map();
 		const depthOf = new Map();
+		const visiblePath = (model.path || []).filter(isBranchNodeVisible);
+		const limit = visiblePath.length ? visiblePath.length - 1 : Infinity;
 		const layout = (node, startLane, depth) => {
 			laneOf.set(node.id, startLane);
 			depthOf.set(node.id, depth);
-			const children = visibleBranchChildren(node);
+			const children = depth >= limit ? [] : visibleBranchChildren(node);
 			childrenOf.set(node.id, children);
 			let cursor = startLane;
 			for (const child of children.slice().reverse()) cursor += layout(child, cursor, depth + 1);
@@ -3228,8 +3230,8 @@
 		for (const root of roots.slice().reverse()) laneCount += layout(root, laneCount, 0);
 		const rows = [];
 		model.nodes.forEach((node) => {
-			if (!isBranchNodeVisible(node)) return;
-			const depth = depthOf.get(node.id) ?? 0;
+			if (!isBranchNodeVisible(node) || !depthOf.has(node.id)) return;
+			const depth = depthOf.get(node.id);
 			(rows[depth] || (rows[depth] = [])).push(node);
 		});
 		for (let depth = 0; depth < rows.length; depth += 1) if (!rows[depth]) rows[depth] = [];

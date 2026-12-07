@@ -1377,10 +1377,17 @@ function buildBranchView(model) {
     const laneOf = new Map();
     const depthOf = new Map();
 
+    // 当前分支在可见树里的终点：可见路径是一条链，深度就是节点数 − 1。
+    // 更深的节点属于别的分支，不排进预览列和节点树——短分支上不该冒出长分支的对话；
+    // 想往深处走先点同层的兄弟圆点切过去，切完行数自然变长
+    // （docs/features/branch-graph.md「面板与布局」）
+    const visiblePath = (model.path || []).filter(isBranchNodeVisible);
+    const limit = visiblePath.length ? visiblePath.length - 1 : Infinity;
+
     const layout = (node, startLane, depth) => {
         laneOf.set(node.id, startLane);
         depthOf.set(node.id, depth);
-        const children = visibleBranchChildren(node);
+        const children = depth >= limit ? [] : visibleBranchChildren(node);
         childrenOf.set(node.id, children);
         let cursor = startLane;
         for (const child of children.slice().reverse()) {
@@ -1394,8 +1401,9 @@ function buildBranchView(model) {
 
     const rows = [];
     model.nodes.forEach(node => {
-        if (!isBranchNodeVisible(node)) return;
-        const depth = depthOf.get(node.id) ?? 0;
+        // depthOf 只收录当前分支末端以内的可见节点，更深的整行不出现
+        if (!isBranchNodeVisible(node) || !depthOf.has(node.id)) return;
+        const depth = depthOf.get(node.id);
         (rows[depth] || (rows[depth] = [])).push(node);
     });
     for (let depth = 0; depth < rows.length; depth += 1) {
