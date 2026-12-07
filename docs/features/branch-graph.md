@@ -8,7 +8,7 @@
 ## 数据与身份
 - `src/api.js` 的 `fetchHistoryMessages` 读取 `GET /api/v0/chat/history_messages?chat_session_id=<id>`；`chat_messages` 用 `message_id` / `parent_id` 连树，`chat_session.current_message_id` 是服务端当前末端。
 - **`data-virtual-list-item-key` 的值就是消息 id**，树的节点、当前路径、跳转、展开、分支切换全部用这个 id 对齐，不按正文猜。
-- `buildBranchModel` 生成 `nodes` / `roots` / `selected` / `selectedRoot` / `path` / `pathSet` / `rows` / `laneCount` / `hasTree`；`hasTree` 只要求树里有消息，线性会话也为真，用来决定是否切到节点视图；节点顺序按 `inserted_at`，再按消息 id（和原生版本切换的左右顺序一致）。
+- `buildBranchModel` 生成 `nodes` / `roots` / `selected` / `selectedRoot` / `path` / `pathSet` / `rows` / `laneCount` / `hasTree` / `hasBranch`；`hasTree` 只要求树里有消息，线性会话也为真，用来决定是否切到节点视图；`hasBranch` 只在多个根或任一节点有多个孩子时为真，单线会话为假，顶栏树开关据此隐藏；节点顺序按 `inserted_at`，再按消息 id（和原生版本切换的左右顺序一致）。
 - 本地切换分支不会更新服务端 `current_message_id`：切换后用原始 DOM 的 `[data-virtual-list-item-key]` 回溯实际选中的后续路径（不能按可见矩形过滤，虚拟列表可能还没量尺寸），写回本地 `selected`；重新拉树时旧选择优先保留，只有服务端路径是在本地路径之后继续追加（发了新消息）才采用服务端路径。
 
 ## 面板与布局
@@ -41,7 +41,7 @@
 - 切换分支时沿目标祖先链逐段找分叉，操作原生版本切换器（行内 `n / m` 文本两侧的 `role=button`，不依赖混淆 class），每次只切一段并等待重渲染，直到目标进入当前路径，再跳过去。
 - 切换前先回到会话顶部（`scrollBranchRoot`）：虚拟列表只挂载视口附近的行，分叉行的切换器常常还没渲染出来，直接按比例猜滚动位置容易落空；某一段仍找不到切换器时再回根重试一次。
 - 切到较长分支时站点会把滚动停在分支末端，目标行可能没挂载：`ensureNodeRow` 在轮询期间持续按消息表比例重摆滚动位置；已经切到目标时不要求目标行当场出现，交给外层按 DOM 继续下一段分叉。
-- 收起成节点轨时只留贴边竖轨与当前路径节点图标；悬停图标看单条预览，点击图标/预览跳转并展开预览列。完整车道树由顶栏分支按钮按需展开，展开后替代轨道，与预览列共用同一个滚动容器。
+- 收起成节点轨时只留贴边竖轨与当前路径节点图标；悬停图标看单条预览，点击图标/预览跳转并展开预览列。完整车道树由顶栏分支按钮按需展开，展开后替代轨道，与预览列共用同一个滚动容器。单线无分叉会话不显示树按钮；树还没到或拉取失败时保留入口，用 DOM 兜底列表展开成节点树。
 
 ## 刷新与兜底
 - 首屏等树：每个会话第一次拉树期间先不显示 DOM 兜底导航（`beginBranchWait` / `endBranchWait`，上限 1.5s），拿到树后一次性画出完整轨道，避免「先出现几颗提问点、再整体换成完整分支图」的两段式；超时、接口失败或空会话再放行兜底。已有树时的补拉不遮挡导航。

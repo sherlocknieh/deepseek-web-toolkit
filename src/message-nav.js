@@ -949,6 +949,15 @@ function toggleTree() {
 
 function syncTreeButton() {
     if (!state.treeBtn) return;
+    // 树开关只服务分叉：单线会话隐藏；树未到或拉取失败时保留入口，
+    // 兜底列表仍能展开成节点树
+    const available = !!ADAPTER?.branchHistory && (!state.branch || state.branch.hasBranch);
+    state.treeBtn.hidden = !available;
+    if (!available && state.treeOpen) {
+        state.treeOpen = false;
+        state.root.classList.remove('is-tree');
+        renderTree();
+    }
     const open = state.treeOpen;
     const label = open ? '收起节点树' : '展开节点树';
     state.treeBtn.classList.toggle('is-on', open);
@@ -1247,7 +1256,10 @@ function buildBranchModel(chatId, data, previous) {
         orderIndex,
         // 树里有消息就切节点视图；线性会话用单车道，分叉会话再展开多车道。
         // 接口失败或空会话没有树，继续用普通问答列表兜底（docs/features/branch-graph.md「目标与边界」）
+        // hasBranch 只认真正的分叉（多个根或任一节点多个孩子），单线会话为假，
+        // 顶栏树开关据此隐藏，避免打开一张没有分叉的单车道图
         hasTree: nodes.size > 0,
+        hasBranch: roots.length > 1 || Array.from(nodes.values()).some(node => node.children.length > 1),
         selected: new Map(),
         selectedRoot: null,
         currentId: null,
@@ -1958,6 +1970,8 @@ function resetBranch() {
     state.branchRetry = 0;
     state.branchTriedChatId = null;
     state.branchTriedMax = 0;
+    // 新会话的树还没到，先恢复树开关入口；拉到单线会话时再按 hasBranch 收起
+    syncTreeButton();
     state.root?.classList.remove('is-branch');
     if (state.card) {
         state.card.style.flex = '';
@@ -1999,6 +2013,7 @@ async function loadBranch(chatId) {
         state.branch = buildBranchModel(chatId, data, previous);
         renderItems();
         updateActive();
+        syncTreeButton();
         syncVisibility();
         keepNavInView();
     } catch (e) {
@@ -2685,11 +2700,11 @@ function syncVisibility() {
     if (!visible) {
         state.root.classList.remove('is-open', 'is-tree');
         state.treeOpen = false;
-        syncTreeButton();
         renderTree();
         renderTrack();
         hidePreview();
     }
+    syncTreeButton();
     state.root.classList.toggle('is-visible', visible);
 }
 

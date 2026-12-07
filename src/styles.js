@@ -380,6 +380,10 @@ export function addCSSClass() {
             transition: opacity 0.1s ease, color 0.2s ease, background-color 0.2s ease;
         }
 
+        .dscf-msgnav-bar button[hidden] {
+            display: none;
+        }
+
         .dscf-msgnav-bar .dscf-msgnav-treebtn {
             margin: 0 2px;
         }

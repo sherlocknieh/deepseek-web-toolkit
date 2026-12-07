@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0143
+// @version      2026.12.08.0154
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -463,6 +463,10 @@
             cursor: pointer;
             opacity: 0.7;
             transition: opacity 0.1s ease, color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .dscf-msgnav-bar button[hidden] {
+            display: none;
         }
 
         .dscf-msgnav-bar .dscf-msgnav-treebtn {
@@ -2982,6 +2986,13 @@
 	}
 	function syncTreeButton() {
 		if (!state.treeBtn) return;
+		const available = !!ADAPTER?.branchHistory && (!state.branch || state.branch.hasBranch);
+		state.treeBtn.hidden = !available;
+		if (!available && state.treeOpen) {
+			state.treeOpen = false;
+			state.root.classList.remove("is-tree");
+			renderTree();
+		}
 		const open = state.treeOpen;
 		const label = open ? "收起节点树" : "展开节点树";
 		state.treeBtn.classList.toggle("is-on", open);
@@ -3166,6 +3177,7 @@
 			roots,
 			orderIndex,
 			hasTree: nodes.size > 0,
+			hasBranch: roots.length > 1 || Array.from(nodes.values()).some((node) => node.children.length > 1),
 			selected: new Map(),
 			selectedRoot: null,
 			currentId: null,
@@ -3671,6 +3683,7 @@
 		state.branchRetry = 0;
 		state.branchTriedChatId = null;
 		state.branchTriedMax = 0;
+		syncTreeButton();
 		state.root?.classList.remove("is-branch");
 		if (state.card) {
 			state.card.style.flex = "";
@@ -3703,6 +3716,7 @@
 			state.branch = buildBranchModel(chatId, data, state.branch && state.branch.chatId === chatId ? state.branch : null);
 			renderItems();
 			updateActive();
+			syncTreeButton();
 			syncVisibility();
 			keepNavInView();
 		} catch (e) {} finally {
@@ -4236,11 +4250,11 @@
 		if (!visible) {
 			state.root.classList.remove("is-open", "is-tree");
 			state.treeOpen = false;
-			syncTreeButton();
 			renderTree();
 			renderTrack();
 			hidePreview();
 		}
+		syncTreeButton();
 		state.root.classList.toggle("is-visible", visible);
 	}
 	function readNavPosition() {
