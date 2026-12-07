@@ -1366,8 +1366,10 @@ function visibleBranchChildren(node) {
 }
 
 // 按当前可见节点重排车道和行：折叠的回答整行不出现，可见父子在网格里相邻，
-// 连线才能按现有规则一笔画到圆点，不用补穿行线
-function buildBranchView(model) {
+// 连线才能按现有规则一笔画到圆点，不用补穿行线。
+// full 为真时按完整深度排版（节点树展开态），预览列必须传 false：
+// 短分支上只排到当前分支末端，别把长分支的对话露出来
+function buildBranchView(model, full) {
     const roots = [];
     for (const root of model.roots) {
         if (isBranchNodeVisible(root)) roots.push(root);
@@ -1378,11 +1380,12 @@ function buildBranchView(model) {
     const depthOf = new Map();
 
     // 当前分支在可见树里的终点：可见路径是一条链，深度就是节点数 − 1。
-    // 更深的节点属于别的分支，不排进预览列和节点树——短分支上不该冒出长分支的对话；
-    // 想往深处走先点同层的兄弟圆点切过去，切完行数自然变长
+    // 预览列更深的节点属于别的分支，不排进来——短分支上不该冒出长分支的对话；
+    // 想往深处走先点同层的兄弟圆点切过去，切完行数自然变长。
+    // 节点树展开时用 full 保留完整高度，看得见其他分支的车道与圆点
     // （docs/features/branch-graph.md「面板与布局」）
     const visiblePath = (model.path || []).filter(isBranchNodeVisible);
-    const limit = visiblePath.length ? visiblePath.length - 1 : Infinity;
+    const limit = full || !visiblePath.length ? Infinity : visiblePath.length - 1;
 
     const layout = (node, startLane, depth) => {
         laneOf.set(node.id, startLane);
@@ -1401,7 +1404,7 @@ function buildBranchView(model) {
 
     const rows = [];
     model.nodes.forEach(node => {
-        // depthOf 只收录当前分支末端以内的可见节点，更深的整行不出现
+        // depthOf 只收录本次排版的可见节点：预览列截到当前分支末端，节点树是全量
         if (!isBranchNodeVisible(node) || !depthOf.has(node.id)) return;
         const depth = depthOf.get(node.id);
         (rows[depth] || (rows[depth] = [])).push(node);
@@ -1586,13 +1589,14 @@ function branchRootLinesMarkup(model, highlight, width, xAt, view) {
         + ` viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
 }
 
-// 分支图的预览列（列 3）：一行一个深度，正文优先当前路径，当前路径结束时退回这一行第一条。
-// 兄弟版本的分支车道与圆点全部交给右侧轨道列，预览列只留可点的文字
+// 分支图的预览列（列 3）：一行一个深度，只显示当前分支上的正文。
+// 兄弟版本的分支车道与圆点全部交给右侧轨道列，预览列只留可点的文字；
+// 行只排到当前分支末端，节点树展开时多出来的深度不带到预览列
 function renderBranchRows() {
     ensureDom();
     const model = state.branch;
     const highlightSet = selectedPathSet(model);
-    const view = buildBranchView(model);
+    const view = buildBranchView(model, false);
     const displayKey = displayActiveKey();
     const rows = [];
     const rowsByKey = new Map();
@@ -2330,12 +2334,13 @@ function renderLinearTree() {
 }
 
 // 分支图完整节点树：展开后的车道图，图标从贴边的一侧向外排
-// （右侧吸附时 lane 0 靠右，左侧吸附时靠左）；最外侧车道与轨道圆点对齐，切换不横跳
+// （右侧吸附时 lane 0 靠右，左侧吸附时靠左）；最外侧车道与轨道圆点对齐，切换不横跳。
+// 节点树按完整高度排版：其他分支更深的节点也留在图里，供点选切换
 function renderBranchTree() {
     const model = state.branch;
     if (!state.tree || !model) return;
     const left = state.root.classList.contains('is-left');
-    const view = buildBranchView(model);
+    const view = buildBranchView(model, true);
     // 单车道正好等于轨道列 34px，多车道时每加一条向外扩 18px
     const width = Math.max(34, BRANCH_EDGE * 2 + (view.laneCount - 1) * BRANCH_LANE);
     const xAt = lane => (left

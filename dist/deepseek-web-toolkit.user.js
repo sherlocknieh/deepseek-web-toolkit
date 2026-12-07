@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0042
+// @version      2026.12.08.0045
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -3208,7 +3208,7 @@
 		walk(node);
 		return children;
 	}
-	function buildBranchView(model) {
+	function buildBranchView(model, full) {
 		const roots = [];
 		for (const root of model.roots) if (isBranchNodeVisible(root)) roots.push(root);
 		else roots.push(...visibleBranchChildren(root));
@@ -3216,7 +3216,7 @@
 		const laneOf = new Map();
 		const depthOf = new Map();
 		const visiblePath = (model.path || []).filter(isBranchNodeVisible);
-		const limit = visiblePath.length ? visiblePath.length - 1 : Infinity;
+		const limit = full || !visiblePath.length ? Infinity : visiblePath.length - 1;
 		const layout = (node, startLane, depth) => {
 			laneOf.set(node.id, startLane);
 			depthOf.set(node.id, depth);
@@ -3348,7 +3348,7 @@
 		ensureDom();
 		const model = state.branch;
 		const highlightSet = selectedPathSet(model);
-		const view = buildBranchView(model);
+		const view = buildBranchView(model, false);
 		const displayKey = displayActiveKey();
 		const rows = [];
 		const rowsByKey = new Map();
@@ -3921,7 +3921,7 @@
 		const model = state.branch;
 		if (!state.tree || !model) return;
 		const left = state.root.classList.contains("is-left");
-		const view = buildBranchView(model);
+		const view = buildBranchView(model, true);
 		const width = Math.max(34, 34 + (view.laneCount - 1) * BRANCH_LANE);
 		const xAt = (lane) => left ? lane * BRANCH_LANE + BRANCH_EDGE : width - (lane * BRANCH_LANE + BRANCH_EDGE);
 		const highlight = selectedPathSet(model);
