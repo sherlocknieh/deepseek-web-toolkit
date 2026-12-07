@@ -2,3 +2,10 @@ node_modules/
 .vite/
 .dev/build/
 .agents/
+
+# Copilot 本地链接（VS Code Copilot 会话自检恢复，不入库）
+.github/copilot-instructions.md
+
+# 系统与编辑器临时文件
+.DS_Store
+Thumbs.db

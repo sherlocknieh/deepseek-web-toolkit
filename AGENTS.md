@@ -17,7 +17,7 @@ AGENTS.md 是必须遵守的项目规则文档，也是流程的唯一入口；�
 
 ## 项目基本认知
 
-DeepSeek 网页端增强油猴脚本（Vite + vite-plugin-monkey）：KaTeX 复制修正、会话文件夹、消息导航、折叠思考；导航另适配 ChatGPT / Gemini / Grok / 思畅 AI / Venice。目录、命令与安装见 [开发文档索引](docs/README-dev.md)。
+DeepSeek 网页端增强油猴脚本（Vite + 自建 userscript 插件）：KaTeX 复制修正、会话文件夹、消息导航、折叠思考；导航另适配 ChatGPT / Gemini / Grok / 思畅 AI / Venice。目录、命令与安装见 [开发文档索引](docs/README-dev.md)。
 
 本项目没有测试与 lint 配置，`nub run build` 是唯一质量门槛；构建产物 `dist/` 与源码同一提交。
 
@@ -55,7 +55,7 @@ DeepSeek 网页端增强油猴脚本（Vite + vite-plugin-monkey）：KaTeX 复�
 - 单一入口 `src/main.js` 按职责拆分。
 - 站点差异收进 `src/message-nav.js` 的 `SITE_ADAPTERS`，不改通用导航逻辑。
 - 动态 DOM 必须防御：站点改版、节点未渲染、SPA 切会话都要有兜底，不抛错。
-- 严格 CSP 站点（ChatGPT / Gemini）不依赖外部脚本源，调试载入器按 [guides/install-and-debug.md](docs/guides/install-and-debug.md) 的 nonce / blob 方案。
+- 整份脚本由脚本管理器注入，严格 CSP 站点（ChatGPT / Gemini）不依赖页面脚本源，调试与正式版同一份产物。
 - 取最小完整集：同一功能只保留一处实现，每条事实只在一处文档记录。代码、注释与 UI 写法遵循 `writing-rules` 技能，不在此复述。
 
 ### 调试约定
@@ -82,7 +82,7 @@ DeepSeek 网页端增强油猴脚本（Vite + vite-plugin-monkey）：KaTeX 复�
 ## 自动提交
 
 - 提交: 每轮对话后自行提交（除非只有单处微小细节改动）；仓库有发布脚本时走发布脚本，不先单独 `git commit`。
-- 版本号: `YYYY.MM.DD.HHmm`，由 `.dev/bump-and-build.mjs` 按本地时间写进 `vite.config.js` 的 `userscript.version`。
+- 版本号: `YYYY.MM.DD.HHmm`，由 `.dev/version.mjs` 按本地时间写进 `.dev/version.txt`，构建时生成到产物头部。
 - 发布: 走 `nub run release "…"`（`--no-push` 只提交和打标签，`--dry-run` 只预览版本号）。
 - 发现会话外改动时先弹框询问如何提交，选项必须包含「直接提交」。
 
@@ -92,7 +92,7 @@ DeepSeek 网页端增强油猴脚本（Vite + vite-plugin-monkey）：KaTeX 复�
 | --- | --- |
 | 目录结构、模块职责、关键不变量、DOM 契约、启动与热更新 | [开发文档索引](docs/README-dev.md) |
 | 功能细节：会话目录 / 消息导航 / 分支图 / KaTeX 与思考折叠 | `docs/features/*.md` |
-| 安装、热更新、CSP 载入器、Firefox、浏览器调试、验证 | [guides/install-and-debug.md](docs/guides/install-and-debug.md) |
+| 安装、调试服务、Firefox、浏览器调试、验证 | [guides/install-and-debug.md](docs/guides/install-and-debug.md) |
 | 版本号与发布 | [guides/release.md](docs/guides/release.md) |
 | 功能清单与安装地址 | [README](README.md) |
 | 各站点的导航适配项 | `src/message-nav.js` 的 `SITE_ADAPTERS` |

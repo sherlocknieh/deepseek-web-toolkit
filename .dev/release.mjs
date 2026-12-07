@@ -11,9 +11,11 @@ import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { nextVersion, readVersion } from './version.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BUMP_SCRIPT = path.join(root, '.dev/bump-and-build.mjs');
+const BUILD_SCRIPT = path.join(root, '.dev/build.mjs');
+const VERSION_FILE = path.join(root, '.dev/version.txt');
 const DIST_PATH = path.join(root, 'dist/deepseek-web-toolkit.user.js');
 
 const argv = process.argv.slice(2);
@@ -33,11 +35,14 @@ function run(command, args, description) {
 }
 
 const node = process.platform === 'win32' ? 'node.exe' : 'node';
-run(node, [BUMP_SCRIPT, ...(dryRun ? ['--dry-run'] : [])], '生成版本号并构建');
 if (dryRun) {
+    // 构建会写回版本文件，dry-run 只按同一规则算出下一个版本号
+    console.log(`\n(dry-run) 将使用版本号 ${nextVersion(readVersion(VERSION_FILE))}`);
     console.log('\n(dry-run) 未做任何修改');
     process.exit(0);
 }
+
+run(node, [BUILD_SCRIPT], '生成版本号并构建');
 
 // 版本号以构建产物头部为准，提交信息与标签都用它
 const version = readFileSync(DIST_PATH, 'utf8').match(/\/\/ @version\s+(\S+)/)?.[1];

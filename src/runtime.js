@@ -1,4 +1,3 @@
-import { unsafeWindow } from '$';
 import { RUNTIME_KEY } from './constants.js';
 
 // 开发热更新可能重跑入口：先回收上一轮实例，避免界面和监听叠加

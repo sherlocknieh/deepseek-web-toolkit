@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+    <defs>
+        <radialGradient id="bg" cx="35%" cy="28%" r="85%">
+            <stop offset="0" stop-color="#333333"/>
+            <stop offset="1" stop-color="#000000"/>
+        </radialGradient>
+    </defs>
+    <circle cx="32" cy="32" r="32" fill="url(#bg)"/>
+    <circle cx="32" cy="32" r="26.5" fill="none" stroke="#ff9000" stroke-width="2.5"/>
+    <!-- 猴子脸全部用图元拼成，不依赖字体；主色用橙，深色只出现在五官，force dark 白化黑底时仍能分辨 -->
+    <circle cx="15.5" cy="32" r="5.5" fill="#ff9000"/>
+    <circle cx="15.5" cy="32" r="2.6" fill="#000000"/>
+    <circle cx="48.5" cy="32" r="5.5" fill="#ff9000"/>
+    <circle cx="48.5" cy="32" r="2.6" fill="#000000"/>
+    <circle cx="32" cy="32.5" r="13" fill="#ff9000"/>
+    <ellipse cx="32" cy="37.6" rx="8.6" ry="6.6" fill="#ffc98a"/>
+    <circle cx="27.2" cy="29.2" r="2.1" fill="#000000"/>
+    <circle cx="36.8" cy="29.2" r="2.1" fill="#000000"/>
+    <ellipse cx="32" cy="35.1" rx="1.7" ry="1.1" fill="#000000"/>
+    <path d="M27.4 40.2Q32 43.4 36.6 40.2" fill="none" stroke="#000000" stroke-width="1.4" stroke-linecap="round"/>
+</svg>

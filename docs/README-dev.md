@@ -1,6 +1,6 @@
 # DeepSeek 工具箱（开发目录）
 
-源码在 `src/main.js`，用 [vite-plugin-monkey](https://vite-plugin-monkey.pages.dev/) 调试和构建。一个脚本包含四块功能：
+源码在 `src/main.js`，由自建 Vite 插件（`.dev/userscript.mjs`）打包成单文件 IIFE，元数据在 `project.config.js`。一个脚本包含四块功能：
 
 - **会话目录**：把置顶区里名称带 `/` 的会话原地折叠成目录 → [features/session-folder.md](features/session-folder.md)
 - **KaTeX 复制修正**：注入官方 copy-tex，复制公式得到 LaTeX 源码（`src/katex-copy.js`）→ [features/katex-think.md](features/katex-think.md)
@@ -15,7 +15,7 @@
 | 通用消息导航、站点适配、跳转与高亮 | [features/message-nav.md](features/message-nav.md) |
 | DeepSeek 分支图与分支切换 | [features/branch-graph.md](features/branch-graph.md) |
 | KaTeX 复制修正、折叠思考 | [features/katex-think.md](features/katex-think.md) |
-| 安装、热更新、CSP nonce / blob 载入器、Firefox、验证 | [guides/install-and-debug.md](guides/install-and-debug.md) |
+| 安装、调试服务、Firefox、验证 | [guides/install-and-debug.md](guides/install-and-debug.md) |
 | 浏览器调试 | [guides/install-and-debug.md#浏览器调试](guides/install-and-debug.md#浏览器调试) |
 | 版本号与发布 | [guides/release.md](guides/release.md) |
 | VS Code「任务」报错 | [开发环境已知问题](#开发环境已知问题) |
@@ -28,7 +28,7 @@
 
 | 文件 | 职责 |
 | --- | --- |
-| `src/main.js` | 入口、启动顺序、热更新清理登记 |
+| `src/main.js` | 入口、启动顺序、实例清理登记 |
 | `src/katex-copy.js` | 注入 KaTeX copy-tex，与目录功能无依赖 |
 | `src/message-nav.js` | 通用消息导航，按 `SITE_ADAPTERS` 适配各站点 |
 | `src/think-collapse.js` | 默认折叠已完成的思考块，只点应用自己的标题栏 |
@@ -48,8 +48,14 @@
 | `src/folder.js` | 整目录子树改名与占位迁移（拖动与重命名共用） |
 | `src/styles.js` | 注入目录/拖动/导航样式；图标字体单独按需加载 |
 | `src/utils.js` | 启动等待 |
-| `vite.config.js` | userscript 元数据与构建输出 |
-| `.dev/*.mjs` | `bump-and-build` / `release` / `dev-kit`（CSP 载入器与单文件调试包）/ 真机调试 `browser-debug` |
+| `project.config.js` | 脚本元数据：`@match`、`@grant`、输出文件名、更新地址 |
+| `src/assets/icon.svg` | 脚本图标，构建时内联成 data URI |
+| `.dev/userscript.mjs` | 自建 userscript 插件：IIFE 打包、生成元数据头、按产物补 `@grant` |
+| `.dev/build.mjs` | 构建入口：升版本 → 构建，失败还原版本 |
+| `.dev/dev.mjs` | 调试服务：watch 构建到 `.dev/build/`，提供 `install.user.js` |
+| `.dev/version.txt` | 构建自动维护的版本号，不要手改 |
+| `.dev/release.mjs` | 发布：构建 → commit → tag → push |
+| `.dev/browser-debug.mjs` | 真机调试 CDP 客户端 |
 | `.dev/githooks/pre-commit` | 提交前升版本 + 构建 |
 | `.dev/build/` | 调试产物，已忽略 |
 | `nub.lock` | 依赖锁定，由 `nub install` 维护，不要手改 |
@@ -72,13 +78,15 @@
 - **连线高亮是选中节点到根的路径，图标只亮选中项**：用 `selectedPathSet` 点亮线段，不用整条当前分支；节点图标只让 `activeKey` 那颗换品牌色，祖先图标保持灰色；列 1 竖轨按同一路径点亮上下线段，与节点树一致。连线只换颜色，线宽统一。
 - **分支连线靠 `buildBranchView`**：先把折叠回答过滤成可见树，按可见节点分块排车道、按可见深度排行，父子在网格里相邻；线段端点必须停在节点图标边缘（上下各留 5px），横向分叉拆成不重叠短段。
 
-## 启动与热更新
+## 启动与调试
 
 `main.js` → `addCSSClass` → `initMessageNav` →（仅 DeepSeek）`addIconFont` / `initKatexCopy` / `initThinkCollapse` → `waitFor` 侧栏会话 → `checkFrontUpdating` → `rebuild(true)` → `observeChatList` / `initDragAndDrop` / `listenDomain`。
 
 非 DeepSeek 站点注入通用样式并启动消息导航后就结束：图标字体在 cdnjs、copy-tex 在 jsdelivr，会被 ChatGPT / Gemini 的 CSP 拦下，Gemini 还会因 Trusted Types 在设置 `script.src` 时抛错，所以这两项必须留在 DeepSeek 分支。
 
-`runtime.js` 在模块加载时回收上一轮实例；HMR 可能只重跑 `main.js`，入口再用 `runtime.initialized` 判断并 `runtime.dispose()`，清理函数登记在 `runtime.disposers`。
+`nub run dev` 用 watch 构建把产物写到 `.dev/build/`，并把最新版本原样提供在 `http://127.0.0.1:5174/install.user.js`；不做 loader 热更新，改完代码重开该地址点「更新」即可。整份脚本由脚本管理器注入，不依赖页面 CSP。
+
+`runtime.js` 在注入时回收上一轮实例：重复安装或脚本管理器重跑入口时，入口用 `runtime.initialized` 判断并 `runtime.dispose()`，清理函数登记在 `runtime.disposers`。
 
 ## 开发环境已知问题
 

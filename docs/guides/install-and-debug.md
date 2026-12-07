@@ -8,13 +8,13 @@ nub run hooks   # 指向 .dev/githooks，启用提交前自动升版本+构建
 nub run dev
 ```
 
-把终端输出的 `http://localhost:5173/__vite-plugin-monkey.install.user.js` 装进油猴，打开 https://chat.deepseek.com ，改 `src/main.js` 保存即热更新。`server.open: true` 会在启动时自动打开这个安装页。
+把终端输出的 `http://127.0.0.1:5174/install.user.js` 装进油猴，打开 https://chat.deepseek.com 。`nub run dev` 会 watch 构建并把最新产物原样提供在该地址；改完代码重新打开安装地址、点「更新」即可，不做页面内热更新。端口可用 `--port <值>` 或 `US_DEV_PORT` 覆盖，启动时会自动打开安装页。
 
-注意：严格 CSP 站点会拦 localhost 脚本。调试载入器优先复用页面 script 的 nonce（ChatGPT）；页面策略没有 nonce-source 时（Gemini）改由油猴请求取单文件包，再以页面允许的 `blob:` 执行，改代码后约 1 秒自动重载。Chrome 142+ 还需允许 Local network access，更新过载入器后要在油猴里重装一次 `server:` 版。
+整份脚本由脚本管理器注入，不依赖 localhost 脚本源，因此 ChatGPT / Gemini 的 CSP 不会拦截调试。
 
 ## Firefox
 
-装构建版 `dist/deepseek-web-toolkit.user.js`；带 `server:` 前缀的调试版依赖 Vite 服务（CSP 站点由载入器走 nonce 或 blob 单文件包，不依赖本地脚本源）。控制台出现 `[DeepSeek 工具箱] 脚本已加载` 和 `已初始化，会话数 N` 即生效。
+装构建版 `dist/deepseek-web-toolkit.user.js`；调试版同样从 `http://127.0.0.1:5174/install.user.js` 安装，更新后刷新页面生效。控制台出现 `[DeepSeek 工具箱] 脚本已加载` 和 `已初始化，会话数 N` 即生效。
 
 ## 浏览器调试
 
