@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0021
+// @version      2026.12.08.0024
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -367,7 +367,8 @@
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；
-           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */        .dscf-msgnav-bar {
+           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */
+        .dscf-msgnav-bar {
             flex: 0 0 auto;
             display: flex;
             align-items: center;
@@ -421,7 +422,7 @@
             height: 10px;
         }
 
-        /* [导航顶栏按钮]: 跳顶、跳底与隐藏共用一套 18×18 图标按钮；
+        /* [导航顶栏按钮]: 树开关与隐藏按钮共用一套 18×18 图标按钮；
            树开关单独放在 grip 旁边，左吸附时跟到左侧 */
         .dscf-msgnav-tools {
             display: flex;
@@ -806,6 +807,38 @@
         .dscf-msgnav-branchcell.is-root .dscf-msgnav-text {
             font-size: 11px;
             color: var(--dscf-nav-title);
+        }
+
+        /* [分支图根行] 「会话开始」左侧的跳到顶部按钮 */
+        .dscf-msgnav-topbtn {
+            flex: 0 0 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            height: 14px;
+            margin-right: 4px;
+            padding: 0;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--dscf-nav-title);
+            cursor: pointer;
+            opacity: 0.7;
+            transition: opacity 0.1s ease, color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .dscf-msgnav-topbtn svg {
+            display: block;
+            width: 10px;
+            height: 10px;
+        }
+
+        .dscf-msgnav-topbtn:hover,
+        .dscf-msgnav-topbtn:focus-visible {
+            opacity: 1;
+            color: var(--dscf-nav-hover);
+            background-color: rgba(103, 112, 254, 0.16);
         }
 
         /* 预览列的一行正文：占满 240 宽，提问和回答同左边界 */
@@ -2972,7 +3005,7 @@
 	var ANSWER_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M5 11.6 8 3.8l3 7.8M6.1 9h3.8\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	var ROOT_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/></svg>";
 	var TREE_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"11\" cy=\"6.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><circle cx=\"11\" cy=\"11.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/></svg>";
-	var EYE_OFF_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.9 8S4.4 4.3 8 4.3 14.1 8 14.1 8 11.6 11.7 8 11.7 1.9 8 1.9 8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><circle cx=\"8\" cy=\"8\" r=\"1.9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><path d=\"M3.2 12.8 12.8 3.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>";
+	var EYE_OFF_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.6 8C3.1 5.2 5.3 3.6 8 3.6s4.9 1.6 6.4 4.4C12.9 10.8 10.7 12.4 8 12.4S3.1 10.8 1.6 8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><circle cx=\"8\" cy=\"8\" r=\"1.9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><path d=\"M3.2 12.8 12.8 3.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>";
 	var GRIP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"currentColor\"><circle cx=\"6\" cy=\"4.5\" r=\"1\"/><circle cx=\"10\" cy=\"4.5\" r=\"1\"/><circle cx=\"6\" cy=\"8\" r=\"1\"/><circle cx=\"10\" cy=\"8\" r=\"1\"/><circle cx=\"6\" cy=\"11.5\" r=\"1\"/><circle cx=\"10\" cy=\"11.5\" r=\"1\"/></g></svg>";
 	var TO_TOP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	function createBarButton(className, icon, label, onClick) {

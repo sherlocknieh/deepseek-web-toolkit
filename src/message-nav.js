@@ -795,7 +795,7 @@ function ensureDom() {
     const card = document.createElement('div');
     card.className = 'dscf-msgnav-list';
 
-    // [导航顶栏]: 展开后盖在列表上方，左端拖动把手、右端跳顶/跳底与隐藏图标；
+    // [导航顶栏]: 展开后盖在列表上方，左端拖动把手、右端隐藏图标；
     // 整条都是拖动区（按钮除外），拖动只改垂直位置，松手按指针所在半屏吸附左右边缘
     const bar = document.createElement('div');
     bar.className = 'dscf-msgnav-bar';
@@ -1045,8 +1045,9 @@ const TREE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"
 
 // [导航顶栏] 隐藏：眼睛加斜杠，表示把导航收起来
 const EYE_OFF_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M1.9 8S4.4 4.3 8 4.3 14.1 8 14.1 8 11.6 11.7 8 11.7 1.9 8 1.9 8Z"'
-    + ' fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>'
+    + '<path d="M1.6 8C3.1 5.2 5.3 3.6 8 3.6s4.9 1.6 6.4 4.4C12.9 10.8 10.7 12.4 8 12.4'
+    + 'S3.1 10.8 1.6 8Z" fill="none" stroke="currentColor" stroke-width="1.3"'
+    + ' stroke-linejoin="round"/>'
     + '<circle cx="8" cy="8" r="1.9" fill="none" stroke="currentColor" stroke-width="1.3"/>'
     + '<path d="M3.2 12.8 12.8 3.2" fill="none" stroke="currentColor"'
     + ' stroke-width="1.4" stroke-linecap="round"/>'
@@ -1067,7 +1068,7 @@ const TO_TOP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="fals
     + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
     + '</svg>';
 
-// 顶栏图标按钮：三颗按钮只差图标与点击行为，统一样式由 .dscf-msgnav-tools button 提供
+// 顶栏图标按钮：图标与点击行为不同，统一样式由 .dscf-msgnav-tools button 提供
 function createBarButton(className, icon, label, onClick) {
     const button = document.createElement('button');
     button.type = 'button';

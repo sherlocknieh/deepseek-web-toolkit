@@ -282,7 +282,8 @@ export function addCSSClass() {
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；
-           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */        .dscf-msgnav-bar {
+           整条都是拖动区，拖动时保持实色展开，松手按指针所在半屏吸附左右边缘 */
+        .dscf-msgnav-bar {
             flex: 0 0 auto;
             display: flex;
             align-items: center;
@@ -336,7 +337,7 @@ export function addCSSClass() {
             height: 10px;
         }
 
-        /* [导航顶栏按钮]: 跳顶、跳底与隐藏共用一套 18×18 图标按钮；
+        /* [导航顶栏按钮]: 树开关与隐藏按钮共用一套 18×18 图标按钮；
            树开关单独放在 grip 旁边，左吸附时跟到左侧 */
         .dscf-msgnav-tools {
             display: flex;
@@ -721,6 +722,38 @@ export function addCSSClass() {
         .dscf-msgnav-branchcell.is-root .dscf-msgnav-text {
             font-size: 11px;
             color: var(--dscf-nav-title);
+        }
+
+        /* [分支图根行] 「会话开始」左侧的跳到顶部按钮 */
+        .dscf-msgnav-topbtn {
+            flex: 0 0 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 14px;
+            height: 14px;
+            margin-right: 4px;
+            padding: 0;
+            border: 0;
+            border-radius: 4px;
+            background: transparent;
+            color: var(--dscf-nav-title);
+            cursor: pointer;
+            opacity: 0.7;
+            transition: opacity 0.1s ease, color 0.2s ease, background-color 0.2s ease;
+        }
+
+        .dscf-msgnav-topbtn svg {
+            display: block;
+            width: 10px;
+            height: 10px;
+        }
+
+        .dscf-msgnav-topbtn:hover,
+        .dscf-msgnav-topbtn:focus-visible {
+            opacity: 1;
+            color: var(--dscf-nav-hover);
+            background-color: rgba(103, 112, 254, 0.16);
         }
 
         /* 预览列的一行正文：占满 240 宽，提问和回答同左边界 */
