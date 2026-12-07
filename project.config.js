@@ -10,6 +10,8 @@ const config = {
     author: 'sherlocknieh',
     license: 'MIT',
     output: 'deepseek-web-toolkit.user.js',
+    // 手写时优先于 src/assets/icon.svg；留空才用内置图标
+    icon: 'https://www.deepseek.com/favicon.ico',
     // @match 的唯一来源，写法与 @match 一致；新增站点直接加一行
     sites: [
         'https://chat.deepseek.com/*',
