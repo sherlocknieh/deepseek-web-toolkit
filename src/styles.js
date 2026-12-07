@@ -314,6 +314,17 @@ export function addCSSClass() {
             pointer-events: auto;
         }
 
+        /* 收起态轨道拖动与飞行期间保持胶囊外观：不因 is-flying 冒出实色卡片和顶栏 */
+        .dscf-msgnav.is-rail-drag:not(.is-open) .dscf-msgnav-list {
+            background-color: transparent;
+            border-color: transparent;
+            box-shadow: none;
+        }
+
+        .dscf-msgnav.is-rail-drag:not(.is-open) .dscf-msgnav-bar {
+            opacity: 0;
+        }
+
         /* 松手后滑向吸附边：过渡只在飞行期间生效，拖动时逐帧跟手 */
         .dscf-msgnav.is-flying {
             transition: left 0.26s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -405,6 +416,15 @@ export function addCSSClass() {
         .dscf-msgnav:not(.is-open) .dscf-msgnav-items {
             opacity: 0;
             pointer-events: none;
+        }
+
+        /* 收起态从轨道起拖：透明的预览列临时收成 0 宽，夹取与吸附按 34px 轨道算；
+           行高仍由条目撑着，面板高度不变 */
+        .dscf-msgnav.is-rail-drag .dscf-msgnav-body .dscf-msgnav-items {
+            flex: 0 0 0;
+            width: 0;
+            padding: 0;
+            overflow: hidden;
         }
 
         /* 列 2 完整节点树：默认不占位，顶栏按钮打开后替代列 1 轨道，贴在屏幕内侧 */

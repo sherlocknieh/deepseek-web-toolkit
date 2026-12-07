@@ -2851,7 +2851,7 @@ function flyNavTo(side, cardLeft, cardTop) {
     clearTimeout(state.flyTimer);
     state.flyTimer = setTimeout(() => {
         state.flyTimer = null;
-        state.root?.classList.remove('is-flying');
+        state.root?.classList.remove('is-flying', 'is-rail-drag');
     }, NAV_FLY_MS + 60);
 }
 
@@ -2863,6 +2863,10 @@ function startNavDrag(event) {
     if (event.target.closest?.('button')) return;
 
     const fromTrack = event.currentTarget === state.track;
+    // 收起态从轨道起拖：临时把透明的预览列收成 0 宽，夹取和吸附都按 34px 轨道算，
+    // 否则轨道会被面板宽度挡住，够不到另一侧边缘
+    const railDrag = fromTrack && !state.root.classList.contains('is-open');
+    state.root.classList.toggle('is-rail-drag', railDrag);
     // 从轨道起拖时先收起悬停预览，免得预览跟着面板一路飘
     hidePreview();
 
@@ -2932,7 +2936,10 @@ function endNavDrag(event) {
         drag.captureEl.releasePointerCapture(drag.pointerId);
     }
     stopNavDragListeners();
-    if (!drag.moved || !state.root || !state.card) return;
+    if (!drag.moved || !state.root || !state.card) {
+        state.root?.classList.remove('is-rail-drag');
+        return;
+    }
     if (drag.fromTrack) swallowNextClick();
 
     const width = state.card.offsetWidth;
