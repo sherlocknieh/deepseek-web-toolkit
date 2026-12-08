@@ -542,7 +542,7 @@ export function addCSSClass() {
         }
 
         /* 轨道节点是问答图标：提问是圆圈问号、回答是带尾巴的气泡；
-           根节点「跳到顶部」不是问答，用一个空心圆环 */
+           根节点「回到顶部」不是问答，用回到顶部图标 */
         .dscf-msgnav-trackdot {
             position: absolute;
             left: 50%;
@@ -749,7 +749,7 @@ export function addCSSClass() {
             color: var(--dscf-nav-title);
         }
 
-        /* [分支图根行] 「跳到顶部」左侧的跳到顶部按钮 */
+        /* [分支图根行] 「回到顶部」左侧的回到顶部按钮 */
         .dscf-msgnav-topbtn {
             flex: 0 0 14px;
             display: inline-flex;

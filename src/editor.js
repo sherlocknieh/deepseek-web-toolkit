@@ -218,7 +218,7 @@ async function waitForEditedTitle(target, timeout = 4000) {
 
         const anchor = getOriginalAnchors().find(a => getChatIdFromHref(a) === target.chatId);
         if (anchor) {
-            // 新行没有我们的 order，先按原位置摆好，避免恢复期间跳到顶部
+            // 新行没有我们的 order，先按原位置摆好，避免恢复期间回到顶部
             if (target.order) anchor.style.order = target.order;
             if (target.paddingLeft) anchor.style.paddingLeft = target.paddingLeft;
             if (target.hidden) setSubtreeHidden(anchor, true);

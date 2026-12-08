@@ -1162,11 +1162,6 @@ const ANSWER_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="fals
     + ' stroke-linecap="round"/>'
     + '</svg>';
 
-// 根节点「跳到顶部」：与问答图标同尺寸的空心圆环
-const ROOT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
-    + '</svg>';
-
 // [节点树开关]：一条主干向右分叉成两个圆点，提示这一列是完整分支树
 const TREE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<path d="M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2" fill="none" stroke="currentColor"'
@@ -1194,7 +1189,7 @@ const GRIP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false"
     + '</g>'
     + '</svg>';
 
-// [分支图根行] 跳到顶部：一条顶端横线 + 向上箭头，放在「跳到顶部」左侧
+// [根节点 / 分支图根行] 回到顶部：一条顶端横线 + 向上箭头，轨道根节点和预览列跳顶按钮共用
 const TO_TOP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
     + '<path d="M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7" fill="none" stroke="currentColor"'
     + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
@@ -1746,8 +1741,8 @@ function renderBranchRows() {
     const topBtn = document.createElement('button');
     topBtn.type = 'button';
     topBtn.className = 'dscf-msgnav-topbtn';
-    topBtn.title = '跳到顶部';
-    topBtn.setAttribute('aria-label', '跳到顶部');
+    topBtn.title = '回到顶部';
+    topBtn.setAttribute('aria-label', '回到顶部');
     topBtn.innerHTML = TO_TOP_ICON;
     topBtn.addEventListener('click', event => {
         event.stopPropagation();
@@ -1756,7 +1751,7 @@ function renderBranchRows() {
     });
     const rootText = document.createElement('span');
     rootText.className = 'dscf-msgnav-text';
-    rootText.textContent = '跳到顶部';
+    rootText.textContent = '回到顶部';
     rootCell.append(topBtn, rootText);
     rootCell.title = '回到会话顶部';
     rootCell.onclick = jumpToRoot;
@@ -2223,7 +2218,7 @@ function renderItems() {
     const nextGroups = [];
     const nextGroupsByKey = new Map();
 
-    // 线性列表也保留虚拟根节点：一行「跳到顶部」压在所有提问之前，点击回到会话顶部并只高亮根节点
+    // 线性列表也保留虚拟根节点：一行「回到顶部」压在所有提问之前，点击回到会话顶部并只高亮根节点
     const rootGroup = state.groupsByKey.get(ROOT_KEY) || document.createElement('div');
     rootGroup.className = 'dscf-msgnav-group';
     rootGroup.dataset.key = ROOT_KEY;
@@ -2336,7 +2331,7 @@ function makeTrackRow(key, text, options = {}) {
     return { row, dot };
 }
 
-// 线性列表的根节点：空心圆环 + 「跳到顶部」，点击回到会话顶部并只高亮根
+// 线性列表的根节点：回到顶部图标 + 「回到顶部」，点击回到会话顶部并只高亮根
 function makeRootTrackRow() {
     const row = document.createElement('div');
     row.className = 'dscf-msgnav-trackrow is-track-first';
@@ -2345,9 +2340,9 @@ function makeRootTrackRow() {
     const dot = document.createElement('span');
     dot.className = 'dscf-msgnav-trackdot is-user is-rootdot'
         + (displayActiveKey() === ROOT_KEY ? ' is-active' : '');
-    dot.innerHTML = ROOT_ICON;
+    dot.innerHTML = TO_TOP_ICON;
     dot.dataset.key = ROOT_KEY;
-    dot.dataset.preview = '跳到顶部';
+    dot.dataset.preview = '回到顶部';
     dot.title = '回到会话顶部';
     dot.addEventListener('click', event => {
         event.stopPropagation();
@@ -2456,9 +2451,9 @@ function renderBranchRail() {
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
-    rootDot.innerHTML = ROOT_ICON;
+    rootDot.innerHTML = TO_TOP_ICON;
     rootDot.dataset.key = ROOT_KEY;
-    rootDot.dataset.preview = '跳到顶部';
+    rootDot.dataset.preview = '回到顶部';
     rootDot.title = '回到会话顶部';
     rootDot.addEventListener('click', event => {
         event.stopPropagation();
@@ -2566,9 +2561,9 @@ function renderBranchTree() {
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
-    rootDot.innerHTML = ROOT_ICON;
+    rootDot.innerHTML = TO_TOP_ICON;
     rootDot.dataset.key = ROOT_KEY;
-    rootDot.dataset.preview = '跳到顶部';
+    rootDot.dataset.preview = '回到顶部';
     rootDot.title = '回到会话顶部';
     rootDot.style.left = `${xAt(0)}px`;
     rootDot.addEventListener('click', event => {
@@ -2636,7 +2631,7 @@ function syncTrackActive() {
     });
 }
 
-// 线性列表的虚拟根节点：一行「跳到顶部」，与分支图的根行同义，
+// 线性列表的虚拟根节点：一行「回到顶部」，与分支图的根行同义，
 // 打开时滚回会话顶部，高亮只留在根上
 function fillRootRow(row) {
     row.className = 'dscf-msgnav-item is-root';
@@ -2649,8 +2644,8 @@ function fillRootRow(row) {
     const topBtn = document.createElement('button');
     topBtn.type = 'button';
     topBtn.className = 'dscf-msgnav-topbtn';
-    topBtn.title = '跳到顶部';
-    topBtn.setAttribute('aria-label', '跳到顶部');
+    topBtn.title = '回到顶部';
+    topBtn.setAttribute('aria-label', '回到顶部');
     topBtn.innerHTML = TO_TOP_ICON;
     topBtn.addEventListener('click', event => {
         event.stopPropagation();
@@ -2659,7 +2654,7 @@ function fillRootRow(row) {
 
     const text = document.createElement('span');
     text.className = 'dscf-msgnav-text';
-    text.textContent = '跳到顶部';
+    text.textContent = '回到顶部';
 
     row.replaceChildren(topBtn, text);
     row.onclick = jumpToRoot;
