@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.0020
+// @version      2026.12.09.0029
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -2354,8 +2354,9 @@
 	var NAV_ATTR = "data-dscf-msgnav";
 	var FLASH_MS = 600;
 	var NAV_EDGE = 16;
-	var NAV_LONG_PRESS_MS = 300;
+	var NAV_LONG_PRESS_MS = 500;
 	var NAV_LONG_PRESS_SLOP = 10;
+	var NAV_LONG_PRESS_JITTER = 4;
 	var MIN_ENTRIES = 1;
 	var BRANCH_WAIT_MS = 1500;
 	var KEY_ATTRS = [
@@ -4538,8 +4539,15 @@
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
 		if (!drag.armed) {
-			if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < NAV_LONG_PRESS_SLOP) return;
-			cancelPendingNavDrag();
+			const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+			if (distance >= NAV_LONG_PRESS_SLOP) {
+				cancelPendingNavDrag();
+				return;
+			}
+			if (distance > NAV_LONG_PRESS_JITTER) {
+				clearTimeout(drag.timer);
+				drag.timer = setTimeout(armNavDrag, NAV_LONG_PRESS_MS);
+			}
 			return;
 		}
 		const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);

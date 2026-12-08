@@ -22,8 +22,11 @@ const FLASH_MS = 600;
 const NAV_FLY_MS = 260;
 const NAV_EDGE = 16;
 // 展开态轨道长按进入移动的时长与手势容差：短滑留给列表滚动，长按后才拖面板
-const NAV_LONG_PRESS_MS = 300;
+const NAV_LONG_PRESS_MS = 500;
+// 超过这个位移就当作想滚列表，直接取消长按
 const NAV_LONG_PRESS_SLOP = 10;
+// 手指还在轻微移动时重新计时，避免慢慢起滑也被当成长按
+const NAV_LONG_PRESS_JITTER = 4;
 const MIN_ENTRIES = 1;
 // 首屏等分支树的上限：超时就先放 DOM 兜底导航，树回来再换成完整分支图
 const BRANCH_WAIT_MS = 1500;
@@ -3107,10 +3110,18 @@ function moveNavDrag(event) {
     const drag = state.drag;
     if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
 
-    // 长按前：移动超过容差就当作想滚列表，撤掉等待，交回浏览器原生滚动
+    // 长按前：移动超过容差就当作想滚列表，撤掉等待，交回浏览器原生滚动；
+    // 只是轻微移动时重新计时，别把慢慢起滑的手势抢成移动
     if (!drag.armed) {
-        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < NAV_LONG_PRESS_SLOP) return;
-        cancelPendingNavDrag();
+        const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
+        if (distance >= NAV_LONG_PRESS_SLOP) {
+            cancelPendingNavDrag();
+            return;
+        }
+        if (distance > NAV_LONG_PRESS_JITTER) {
+            clearTimeout(drag.timer);
+            drag.timer = setTimeout(armNavDrag, NAV_LONG_PRESS_MS);
+        }
         return;
     }
 
