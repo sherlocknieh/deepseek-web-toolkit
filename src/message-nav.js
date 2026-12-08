@@ -21,12 +21,10 @@ const FLASH_MS = 600;
 // 松手后滑向吸附边的时长，与样式里的 is-flying 过渡保持一致
 const NAV_FLY_MS = 260;
 const NAV_EDGE = 16;
-// 展开态轨道长按进入移动的时长与手势容差：短滑留给列表滚动，长按后才拖面板
+// 展开态轨道长按进入移动的时长：短滑留给列表滚动，长按后才拖面板
 const NAV_LONG_PRESS_MS = 500;
-// 超过这个位移就当作想滚列表，直接取消长按
-const NAV_LONG_PRESS_SLOP = 10;
-// 手指还在轻微移动时重新计时，避免慢慢起滑也被当成长按
-const NAV_LONG_PRESS_JITTER = 4;
+// 手指移动超过这个距离就当作想滚列表，立刻取消长按；长按必须基本不动
+const NAV_LONG_PRESS_CANCEL = 5;
 const MIN_ENTRIES = 1;
 // 首屏等分支树的上限：超时就先放 DOM 兜底导航，树回来再换成完整分支图
 const BRANCH_WAIT_MS = 1500;
@@ -3015,6 +3013,11 @@ function blockNavTouchScroll(event) {
     if (state.drag?.armed) event.preventDefault();
 }
 
+// 列表已经开始滚就立刻放弃长按，避免计时器半路把滚动抢成移动
+function cancelNavLongPressOnScroll() {
+    if (state.drag && !state.drag.armed) cancelPendingNavDrag();
+}
+
 // 展开态轨道按下后等长按再开始拖；等待期间移动超过容差就取消，让原生滚动接手
 function armNavDrag() {
     const drag = state.drag;
@@ -3058,8 +3061,9 @@ function startNavDrag(event) {
     // 收起态从轨道起拖：临时把透明的预览列收成 0 宽，夹取和吸附都按 34px 轨道算，
     // 否则轨道会被面板宽度挡住，够不到另一侧边缘
     const railDrag = fromTrack && !state.root.classList.contains('is-open');
-    // 展开态轨道在触摸上不立刻起拖，先等长按；鼠标与收起态仍直接拖
-    const waitLongPress = fromTrack && !railDrag && event.pointerType === 'touch';
+    // 展开态轨道一律先等长按，不再按 pointerType 区分：部分移动端会把它上报成 mouse/空值，
+    // 导致一拖就直接移动、完全抢掉滚动；鼠标想要拖轨道也只需按住 500ms，顶栏仍可直接拖
+    const waitLongPress = fromTrack && !railDrag;
     state.root.classList.toggle('is-rail-drag', railDrag);
     // 从轨道起拖时先收起悬停预览，免得预览跟着面板一路飘
     hidePreview();
@@ -3096,6 +3100,8 @@ function startNavDrag(event) {
         state.drag.timer = setTimeout(armNavDrag, NAV_LONG_PRESS_MS);
         // 从按下就挂载：长按成功后要立刻阻止浏览器滚动，注册晚了可能漏掉第一个 touchmove
         window.addEventListener('touchmove', blockNavTouchScroll, { passive: false });
+        // 滚动一旦真的发生就取消长按，保证列表优先
+        state.body?.addEventListener('scroll', cancelNavLongPressOnScroll, { passive: true });
     } else {
         // 收起态从轨道起拖时保持胶囊外观，不冒出顶栏和实色面板
         state.root.classList.add(fromTrack ? 'is-track-dragging' : 'is-dragging');
@@ -3110,18 +3116,10 @@ function moveNavDrag(event) {
     const drag = state.drag;
     if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
 
-    // 长按前：移动超过容差就当作想滚列表，撤掉等待，交回浏览器原生滚动；
-    // 只是轻微移动时重新计时，别把慢慢起滑的手势抢成移动
+    // 长按前：手指一动就当作想滚列表，撤掉等待，交回浏览器原生滚动
     if (!drag.armed) {
-        const distance = Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY);
-        if (distance >= NAV_LONG_PRESS_SLOP) {
-            cancelPendingNavDrag();
-            return;
-        }
-        if (distance > NAV_LONG_PRESS_JITTER) {
-            clearTimeout(drag.timer);
-            drag.timer = setTimeout(armNavDrag, NAV_LONG_PRESS_MS);
-        }
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < NAV_LONG_PRESS_CANCEL) return;
+        cancelPendingNavDrag();
         return;
     }
 
@@ -3183,6 +3181,7 @@ function stopNavDragListeners() {
     window.removeEventListener('pointerup', endNavDrag);
     window.removeEventListener('pointercancel', endNavDrag);
     window.removeEventListener('touchmove', blockNavTouchScroll);
+    state.body?.removeEventListener('scroll', cancelNavLongPressOnScroll);
 }
 
 function clearMessageNav() {
