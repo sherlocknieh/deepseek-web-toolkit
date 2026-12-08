@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.0103
+// @version      2026.12.09.0107
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -312,6 +312,8 @@
             overflow-y: auto;
             overflow-x: hidden;
             scrollbar-width: none;
+            /* 竖轨滑到两端时不把页面/对话一起带着滚 */
+            overscroll-behavior: contain;
         }
 
         .dscf-msgnav-body::-webkit-scrollbar {
@@ -554,9 +556,14 @@
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
-            /* 轨道手势全留给脚本：收起态竖滑转发给对话正文、长按/横滑移动面板，
-               展开态直接移动；不让浏览器原生滚动先抢走手势 */
+            /* 展开态轨道直接移动面板，原生手势全留给脚本 */
             touch-action: none;
+        }
+
+        /* 收起态竖向手势交给浏览器原生滚动：滚的是导航自己的节点轨（body），
+           不是背后的对话；横滑和长按再由脚本接管 */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-track {
+            touch-action: pan-y;
         }
 
         /* 收起态可视轨道只有 34px，拇指容易落在竖线左侧的透明区：
@@ -569,7 +576,7 @@
             left: -16px;
             right: 0;
             pointer-events: auto;
-            touch-action: none;
+            touch-action: pan-y;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
@@ -2364,8 +2371,6 @@
 	var NAV_EDGE = 16;
 	var NAV_LONG_PRESS_MS = 500;
 	var NAV_GESTURE_SLOP = 5;
-	var NAV_SCROLL_DECAY = .95;
-	var NAV_SCROLL_MIN = .02;
 	var MIN_ENTRIES = 1;
 	var BRANCH_WAIT_MS = 1500;
 	var KEY_ATTRS = [
@@ -2556,7 +2561,6 @@
 		shown: false,
 		position: null,
 		drag: null,
-		scrollFrame: null,
 		flyTimer: null,
 		card: null,
 		bar: null,
@@ -2908,7 +2912,6 @@
 		state.awaitScroll = false;
 	}
 	function markScrollIntent(event) {
-		stopNavScrollMomentum();
 		if (!state.jumpLocked) return;
 		if (event && event.type === "keydown") {
 			const target = event.target;
@@ -4479,60 +4482,6 @@
 			state.root?.classList.remove("is-flying", "is-rail-drag");
 		}, 320);
 	}
-	function stopNavScrollMomentum() {
-		if (state.scrollFrame !== null) cancelAnimationFrame(state.scrollFrame);
-		state.scrollFrame = null;
-	}
-	function startNavScrollMomentum(velocity) {
-		stopNavScrollMomentum();
-		if (!state.scroller || Math.abs(velocity) < .05) return;
-		let speed = velocity;
-		let last = performance.now();
-		const step = (now) => {
-			if (!state.scroller) {
-				state.scrollFrame = null;
-				return;
-			}
-			const dt = Math.min(32, now - last);
-			last = now;
-			state.scroller.scrollTop -= speed * dt;
-			speed *= Math.pow(NAV_SCROLL_DECAY, dt / 16.67);
-			state.scrollFrame = Math.abs(speed) >= NAV_SCROLL_MIN ? requestAnimationFrame(step) : null;
-		};
-		state.scrollFrame = requestAnimationFrame(step);
-	}
-	function startNavScroll(event) {
-		const drag = state.drag;
-		if (!drag || drag.mode !== "pending") return;
-		if (!state.scroller) {
-			cancelPendingNavDrag();
-			return;
-		}
-		clearTimeout(drag.timer);
-		drag.timer = null;
-		drag.mode = "scroll";
-		if (drag.scrollEl !== state.scroller) {
-			drag.scrollEl = state.scroller;
-			drag.scrollStartTop = drag.scrollEl.scrollTop;
-			drag.scrollStartY = event.clientY;
-		}
-		drag.lastY = event.clientY;
-		drag.lastTime = performance.now();
-		drag.velocity = 0;
-		if (state.jumpLocked) state.awaitScroll = true;
-		drag.captureEl?.setPointerCapture?.(drag.pointerId);
-		applyNavScroll(event);
-	}
-	function applyNavScroll(event) {
-		const drag = state.drag;
-		if (!drag || drag.mode !== "scroll" || !drag.scrollEl) return;
-		const now = performance.now();
-		drag.scrollEl.scrollTop = drag.scrollStartTop - (event.clientY - drag.scrollStartY);
-		const dt = now - drag.lastTime;
-		if (dt > 0 && dt < 100) drag.velocity = (event.clientY - drag.lastY) / dt;
-		drag.lastY = event.clientY;
-		drag.lastTime = now;
-	}
 	function armNavDrag() {
 		const drag = state.drag;
 		if (!drag || drag.mode !== "pending" || !state.root || !state.card) return;
@@ -4559,12 +4508,14 @@
 		stopNavDragListeners();
 	}
 	function blockRailTouchScroll(event) {
-		if (state.drag) event.preventDefault();
+		if (!state.drag) return;
+		const body = state.body;
+		const canScroll = !!body && body.scrollHeight > body.clientHeight + 1;
+		if (state.drag.mode !== "pending" || !canScroll) event.preventDefault();
 	}
 	function startNavDrag(event) {
 		if (event.button !== 0 || state.drag || !state.root || !state.card) return;
 		if (event.target.closest?.("button")) return;
-		stopNavScrollMomentum();
 		const fromTrack = event.currentTarget === state.track;
 		const railDrag = fromTrack && !state.root.classList.contains("is-open");
 		state.root.classList.toggle("is-rail-drag", railDrag);
@@ -4585,13 +4536,7 @@
 			cardTop: card.top,
 			mode: "pending",
 			moved: false,
-			timer: setTimeout(armNavDrag, NAV_LONG_PRESS_MS),
-			scrollEl: state.scroller,
-			scrollStartTop: state.scroller?.scrollTop || 0,
-			scrollStartY: event.clientY,
-			lastY: event.clientY,
-			lastTime: performance.now(),
-			velocity: 0
+			timer: setTimeout(armNavDrag, NAV_LONG_PRESS_MS)
 		};
 		else {
 			clearTimeout(state.flyTimer);
@@ -4628,14 +4573,10 @@
 			const dy = event.clientY - drag.startY;
 			if (Math.hypot(dx, dy) < NAV_GESTURE_SLOP) return;
 			if (Math.abs(dy) >= Math.abs(dx) * .6) {
-				startNavScroll(event);
+				cancelPendingNavDrag();
 				return;
 			}
 			armNavDrag();
-		}
-		if (drag.mode === "scroll") {
-			applyNavScroll(event);
-			return;
 		}
 		const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);
 		const cardTop = clampNavTop(event.clientY - drag.offsetY);
@@ -4668,14 +4609,6 @@
 		stopNavDragListeners();
 		if (mode === "pending") {
 			state.root?.classList.remove("is-rail-drag");
-			return;
-		}
-		if (mode === "scroll") {
-			state.root?.classList.remove("is-rail-drag");
-			if (event.type !== "pointercancel") {
-				swallowNextClick();
-				startNavScrollMomentum(performance.now() - drag.lastTime > 80 ? 0 : drag.velocity);
-			}
 			return;
 		}
 		if (!drag.moved || !state.root || !state.card) {
@@ -4746,7 +4679,6 @@
 		});
 	}
 	function detachScroller() {
-		stopNavScrollMomentum();
 		if (state.scroller && state.onScroll) state.scroller.removeEventListener("scroll", state.onScroll);
 		if (state.scroller && state.onIntent) [
 			"wheel",

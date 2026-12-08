@@ -21,12 +21,9 @@ const FLASH_MS = 600;
 // 松手后滑向吸附边的时长，与样式里的 is-flying 过渡保持一致
 const NAV_FLY_MS = 260;
 const NAV_EDGE = 16;
-// 收起态轨道：竖滑转发给对话正文滚动，长按进入移动；超过这个位移先判断方向
+// 收起态轨道：竖滑滚导航自己的节点轨，长按进入移动；超过这个位移先判断方向
 const NAV_LONG_PRESS_MS = 500;
 const NAV_GESTURE_SLOP = 5;
-// 轨道转发滚动松手后的惯性衰减
-const NAV_SCROLL_DECAY = 0.95;
-const NAV_SCROLL_MIN = 0.02;
 const MIN_ENTRIES = 1;
 // 首屏等分支树的上限：超时就先放 DOM 兜底导航，树回来再换成完整分支图
 const BRANCH_WAIT_MS = 1500;
@@ -314,8 +311,6 @@ const state = {
     position: null,
     // 正在拖动时的指针偏移、卡片坐标与是否越过阈值
     drag: null,
-    // 收起态轨道竖滑转发给对话正文后的惯性动画帧
-    scrollFrame: null,
     // 松手后滑向边缘的定时器
     flyTimer: null,
     // 卡片外壳（含顶栏）与条目容器分开：定位与拖动都按卡片量，条目上方还压着 28px 顶栏
@@ -829,8 +824,6 @@ function lockActiveOnJump() {
 // 只按意向不解锁：点气泡选字、点一下没滚动时目标还在中间，高亮不该退回上一条；
 // 打字和普通快捷键也不算意向，在输入框里敲空格、按方向键不该影响当前位置
 function markScrollIntent(event) {
-    // 用户已经碰到正文滚动区：停掉轨道转发留下的惯性，交回原生滚动
-    stopNavScrollMomentum();
     if (!state.jumpLocked) return;
     if (event && event.type === 'keydown') {
         const target = event.target;
@@ -3014,69 +3007,6 @@ function flyNavTo(side, cardLeft, cardTop) {
     }, NAV_FLY_MS + 60);
 }
 
-// 收起态轨道松手后给对话正文做的惯性：逐帧减小速度，接近静止就停
-function stopNavScrollMomentum() {
-    if (state.scrollFrame !== null) cancelAnimationFrame(state.scrollFrame);
-    state.scrollFrame = null;
-}
-
-function startNavScrollMomentum(velocity) {
-    stopNavScrollMomentum();
-    if (!state.scroller || Math.abs(velocity) < 0.05) return;
-    let speed = velocity;
-    let last = performance.now();
-    const step = now => {
-        if (!state.scroller) {
-            state.scrollFrame = null;
-            return;
-        }
-        const dt = Math.min(32, now - last);
-        last = now;
-        state.scroller.scrollTop -= speed * dt;
-        speed *= Math.pow(NAV_SCROLL_DECAY, dt / 16.67);
-        state.scrollFrame = Math.abs(speed) >= NAV_SCROLL_MIN ? requestAnimationFrame(step) : null;
-    };
-    state.scrollFrame = requestAnimationFrame(step);
-}
-
-// 收起态轨道竖滑：手动把位移写给对话滚动容器。轨道 fixed 在正文外面，
-// 原生 pan 只会滚到导航自己的隐藏列表，转发不到对话区，所以这里自己算
-function startNavScroll(event) {
-    const drag = state.drag;
-    if (!drag || drag.mode !== 'pending') return;
-    if (!state.scroller) {
-        cancelPendingNavDrag();
-        return;
-    }
-    clearTimeout(drag.timer);
-    drag.timer = null;
-    drag.mode = 'scroll';
-    if (drag.scrollEl !== state.scroller) {
-        drag.scrollEl = state.scroller;
-        drag.scrollStartTop = drag.scrollEl.scrollTop;
-        drag.scrollStartY = event.clientY;
-    }
-    drag.lastY = event.clientY;
-    drag.lastTime = performance.now();
-    drag.velocity = 0;
-    // 跳转后用户自己滚正文才解锁高亮；轨道滚动也算用户动手
-    if (state.jumpLocked) state.awaitScroll = true;
-    // 手指移出轨道也要继续收 move
-    drag.captureEl?.setPointerCapture?.(drag.pointerId);
-    applyNavScroll(event);
-}
-
-function applyNavScroll(event) {
-    const drag = state.drag;
-    if (!drag || drag.mode !== 'scroll' || !drag.scrollEl) return;
-    const now = performance.now();
-    drag.scrollEl.scrollTop = drag.scrollStartTop - (event.clientY - drag.scrollStartY);
-    const dt = now - drag.lastTime;
-    if (dt > 0 && dt < 100) drag.velocity = (event.clientY - drag.lastY) / dt;
-    drag.lastY = event.clientY;
-    drag.lastTime = now;
-}
-
 // 收起态轨道按下后等长按再移动；等待期间移动超过容差就按方向分流
 function armNavDrag() {
     const drag = state.drag;
@@ -3109,23 +3039,23 @@ function cancelPendingNavDrag() {
     stopNavDragListeners();
 }
 
-// 收起态轨道手势开始后阻止原生滚动：部分移动浏览器对 touch-action:none 处理不彻底，
-// 不挡住的话手指会穿透去滚网页
+// 长按进入移动后才阻止原生滚动；等待阶段竖滑交给浏览器滚导航自己的节点轨。
+// 节点轨本身没有可滚内容时也拦住，避免竖滑穿透去滚页面
 function blockRailTouchScroll(event) {
-    if (state.drag) event.preventDefault();
+    if (!state.drag) return;
+    const body = state.body;
+    const canScroll = !!body && body.scrollHeight > body.clientHeight + 1;
+    if (state.drag.mode !== 'pending' || !canScroll) event.preventDefault();
 }
 
 // [导航顶栏/节点轨道] 拖动：按下记录指针与卡片的相对位置，超过阈值后卡片按指针双轴移动；
 // 松手按指针所在半屏吸附左/右边缘并滑过去。事件挂到 window，指针移出胶囊也不丢。
-// 收起态轨道先等长按/方向判定：竖滑转发给对话正文，横滑或长按才移动面板；
+// 收起态轨道先等长按/方向判定：竖滑滚导航自己的节点轨，横滑或长按才移动面板；
 // 展开态轨道与顶栏仍直接拖
 function startNavDrag(event) {
     if (event.button !== 0 || state.drag || !state.root || !state.card) return;
     // 顶栏上的按钮各自处理点击，按下时不要起拖
     if (event.target.closest?.('button')) return;
-
-    // 新手势开始前先停掉上一次轨道滚动的惯性
-    stopNavScrollMomentum();
 
     const fromTrack = event.currentTarget === state.track;
     // 收起态从轨道起拖：临时把透明的预览列收成 0 宽，夹取和吸附都按 34px 轨道算，
@@ -3140,7 +3070,7 @@ function startNavDrag(event) {
     const captureEl = event.currentTarget instanceof Element ? event.currentTarget : state.card;
 
     if (railDrag) {
-        // 收起态先不定方向：竖滑滚正文、横滑或长按移面板
+        // 收起态先不定方向：竖滑滚导航节点轨、横滑或长按移面板
         state.drag = {
             pointerId: event.pointerId,
             side,
@@ -3154,13 +3084,7 @@ function startNavDrag(event) {
             cardTop: card.top,
             mode: 'pending',
             moved: false,
-            timer: setTimeout(armNavDrag, NAV_LONG_PRESS_MS),
-            scrollEl: state.scroller,
-            scrollStartTop: state.scroller?.scrollTop || 0,
-            scrollStartY: event.clientY,
-            lastY: event.clientY,
-            lastTime: performance.now(),
-            velocity: 0
+            timer: setTimeout(armNavDrag, NAV_LONG_PRESS_MS)
         };
     } else {
         // 飞行途中再次按下：停在当前视觉位置，从半路接着拖
@@ -3183,11 +3107,11 @@ function startNavDrag(event) {
             moved: false,
             timer: null
         };
-        // 收起态从轨道起拖时保持胶囊外观，不冒出顶栏和实色面板
+        // 展开态轨道拖时保持轨道外观；顶栏拖时保持实色面板
         state.root.classList.add(fromTrack ? 'is-track-dragging' : 'is-dragging');
     }
 
-    // 收起态轨道手势全程不让浏览器原生滚动插手，避免穿透到网页
+    // 收起态轨道手势挂上拦截：长按进入移动或节点轨没得滚时阻止默认滚动
     if (railDrag) window.addEventListener('touchmove', blockRailTouchScroll, { passive: false });
 
     window.addEventListener('pointermove', moveNavDrag);
@@ -3199,22 +3123,18 @@ function moveNavDrag(event) {
     const drag = state.drag;
     if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
 
-    // 收起态还没定方向：竖向优先滚正文，横向直接进入移动
+    // 收起态还没定方向：竖向优先滚导航节点轨，横向直接进入移动
     if (drag.mode === 'pending') {
         const dx = event.clientX - drag.startX;
         const dy = event.clientY - drag.startY;
         if (Math.hypot(dx, dy) < NAV_GESTURE_SLOP) return;
         // 竖向优先：带一点斜向也先当滚动，只有明显偏横才移动面板
         if (Math.abs(dy) >= Math.abs(dx) * 0.6) {
-            startNavScroll(event);
+            // 竖向：撤掉长按等待，交给浏览器原生滚动导航自己的节点轨
+            cancelPendingNavDrag();
             return;
         }
         armNavDrag();
-    }
-
-    if (drag.mode === 'scroll') {
-        applyNavScroll(event);
-        return;
     }
 
     const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);
@@ -3254,20 +3174,9 @@ function endNavDrag(event) {
     }
     stopNavDragListeners();
 
-    // 只是轻点：交给 click 展开或跳转
+    // 只是轻点，或竖向滚动已交给浏览器：不移动面板
     if (mode === 'pending') {
         state.root?.classList.remove('is-rail-drag');
-        return;
-    }
-
-    // 轨道竖滑：保持面板位置，按最后速度补一段惯性
-    if (mode === 'scroll') {
-        state.root?.classList.remove('is-rail-drag');
-        if (event.type !== 'pointercancel') {
-            swallowNextClick();
-            const idle = performance.now() - drag.lastTime;
-            startNavScrollMomentum(idle > 80 ? 0 : drag.velocity);
-        }
         return;
     }
 
@@ -3360,7 +3269,6 @@ function attachScroller(scroller) {
 }
 
 function detachScroller() {
-    stopNavScrollMomentum();
     if (state.scroller && state.onScroll) {
         state.scroller.removeEventListener('scroll', state.onScroll);
     }

@@ -227,6 +227,8 @@ export function addCSSClass() {
             overflow-y: auto;
             overflow-x: hidden;
             scrollbar-width: none;
+            /* 竖轨滑到两端时不把页面/对话一起带着滚 */
+            overscroll-behavior: contain;
         }
 
         .dscf-msgnav-body::-webkit-scrollbar {
@@ -469,9 +471,14 @@ export function addCSSClass() {
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
-            /* 轨道手势全留给脚本：收起态竖滑转发给对话正文、长按/横滑移动面板，
-               展开态直接移动；不让浏览器原生滚动先抢走手势 */
+            /* 展开态轨道直接移动面板，原生手势全留给脚本 */
             touch-action: none;
+        }
+
+        /* 收起态竖向手势交给浏览器原生滚动：滚的是导航自己的节点轨（body），
+           不是背后的对话；横滑和长按再由脚本接管 */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-track {
+            touch-action: pan-y;
         }
 
         /* 收起态可视轨道只有 34px，拇指容易落在竖线左侧的透明区：
@@ -484,7 +491,7 @@ export function addCSSClass() {
             left: -16px;
             right: 0;
             pointer-events: auto;
-            touch-action: none;
+            touch-action: pan-y;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
