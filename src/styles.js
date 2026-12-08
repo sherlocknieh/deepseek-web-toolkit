@@ -185,6 +185,8 @@ export function addCSSClass() {
             /* 列表靠右对齐，展开时向左溢出容器；容器自身仍是 34px */
             justify-content: flex-end;
             user-select: none;
+            /* 轨道长按要进入移动模式，别让 iOS 弹出文字选择/放大镜 */
+            -webkit-touch-callout: none;
         }
 
         .dscf-msgnav.is-visible {
@@ -467,9 +469,14 @@ export function addCSSClass() {
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
-            /* 轨道是拖动把手：触摸时把水平/垂直手势都留在脚本里，
-               否则页面滚动会先触发 pointercancel，拖动只走几像素 */
+            /* 收起态轨道是纯拖动把手：触摸手势全留给脚本，避免页面滚动先触发 pointercancel */
             touch-action: none;
+        }
+
+        /* 展开后竖滑要先能滚节点列表：浏览器接管纵向手势，长按进入移动模式后
+           再由脚本的 touchmove 阻止默认滚动（见 message-nav.js armNavDrag） */
+        .dscf-msgnav.is-open .dscf-msgnav-track {
+            touch-action: pan-y;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {

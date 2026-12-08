@@ -21,6 +21,9 @@ const FLASH_MS = 600;
 // 松手后滑向吸附边的时长，与样式里的 is-flying 过渡保持一致
 const NAV_FLY_MS = 260;
 const NAV_EDGE = 16;
+// 展开态轨道长按进入移动的时长与手势容差：短滑留给列表滚动，长按后才拖面板
+const NAV_LONG_PRESS_MS = 300;
+const NAV_LONG_PRESS_SLOP = 10;
 const MIN_ENTRIES = 1;
 // 首屏等分支树的上限：超时就先放 DOM 兜底导航，树回来再换成完整分支图
 const BRANCH_WAIT_MS = 1500;
@@ -973,6 +976,11 @@ function ensureDom() {
     // 点节点轨空白处展开面板；点圆点/条目由各自的点击处理先跳转，再展开
     root.addEventListener('click', () => {
         if (!root.classList.contains('is-open')) openNav();
+    });
+
+    // 轨道长按进入移动模式时屏蔽系统菜单，避免长按被 contextmenu 打断
+    root.addEventListener('contextmenu', event => {
+        if (state.drag) event.preventDefault();
     });
 
     // 轨道也能直接起拖移动面板；没移动的单击仍走下面的展开/跳转
@@ -2999,10 +3007,47 @@ function flyNavTo(side, cardLeft, cardTop) {
     }, NAV_FLY_MS + 60);
 }
 
+// 长按进入移动模式后才拦截 touchmove：短滑仍然交给浏览器滚动节点列表
+function blockNavTouchScroll(event) {
+    if (state.drag?.armed) event.preventDefault();
+}
+
+// 展开态轨道按下后等长按再开始拖；等待期间移动超过容差就取消，让原生滚动接手
+function armNavDrag() {
+    const drag = state.drag;
+    if (!drag || drag.armed || !state.root || !state.card) return;
+
+    drag.timer = null;
+    drag.armed = true;
+    // 等待期间可能已经飞完或重排，按当前矩形重新锚定，避免长按成功时面板跳一下
+    clearTimeout(state.flyTimer);
+    state.flyTimer = null;
+    state.root.classList.remove('is-flying');
+    const card = state.card.getBoundingClientRect();
+    drag.offsetX = drag.startX - card.left;
+    drag.offsetY = drag.startY - card.top;
+    drag.cardLeft = card.left;
+    drag.cardTop = card.top;
+    positionNavCard(drag.side, card.left, card.top);
+    // 指针捕获留到真正移动后：长按成功但没移动就松手时，click 仍要落在原来的圆点上
+    state.root.classList.add('is-track-dragging');
+}
+
+// 长按还没成功就滑动：撤掉等待，不移动面板，也不吞后续 click
+function cancelPendingNavDrag() {
+    const drag = state.drag;
+    if (!drag || drag.armed) return;
+    clearTimeout(drag.timer);
+    drag.timer = null;
+    state.drag = null;
+    stopNavDragListeners();
+}
+
 // [导航顶栏/节点轨道] 拖动：按下记录指针与卡片的相对位置，超过阈值后卡片按指针双轴移动；
-// 松手按指针所在半屏吸附左/右边缘并滑过去。事件挂到 window，指针移出胶囊也不丢
+// 松手按指针所在半屏吸附左/右边缘并滑过去。事件挂到 window，指针移出胶囊也不丢。
+// 展开态轨道在触摸下先等长按：短滑要留给节点列表滚动，顶栏与收起态轨道仍直接拖
 function startNavDrag(event) {
-    if (event.button !== 0 || !state.root || !state.card) return;
+    if (event.button !== 0 || state.drag || !state.root || !state.card) return;
     // 顶栏上的按钮各自处理点击，按下时不要起拖
     if (event.target.closest?.('button')) return;
 
@@ -3010,18 +3055,22 @@ function startNavDrag(event) {
     // 收起态从轨道起拖：临时把透明的预览列收成 0 宽，夹取和吸附都按 34px 轨道算，
     // 否则轨道会被面板宽度挡住，够不到另一侧边缘
     const railDrag = fromTrack && !state.root.classList.contains('is-open');
+    // 展开态轨道在触摸上不立刻起拖，先等长按；鼠标与收起态仍直接拖
+    const waitLongPress = fromTrack && !railDrag && event.pointerType === 'touch';
     state.root.classList.toggle('is-rail-drag', railDrag);
     // 从轨道起拖时先收起悬停预览，免得预览跟着面板一路飘
     hidePreview();
 
-    // 飞行途中再次按下：停在当前视觉位置，从半路接着拖
-    clearTimeout(state.flyTimer);
-    state.flyTimer = null;
-    state.root.classList.remove('is-flying');
-
     const side = state.position?.side === 'left' ? 'left' : 'right';
     const card = state.card.getBoundingClientRect();
-    positionNavCard(side, card.left, card.top);
+
+    if (!waitLongPress) {
+        // 飞行途中再次按下：停在当前视觉位置，从半路接着拖
+        clearTimeout(state.flyTimer);
+        state.flyTimer = null;
+        state.root.classList.remove('is-flying');
+        positionNavCard(side, card.left, card.top);
+    }
 
     const captureEl = event.currentTarget instanceof Element ? event.currentTarget : state.card;
     state.drag = {
@@ -3029,14 +3078,25 @@ function startNavDrag(event) {
         side,
         fromTrack,
         captureEl,
+        startX: event.clientX,
+        startY: event.clientY,
         offsetX: event.clientX - card.left,
         offsetY: event.clientY - card.top,
         cardLeft: card.left,
         cardTop: card.top,
-        moved: false
+        armed: !waitLongPress,
+        moved: false,
+        timer: null
     };
-    // 收起态从轨道起拖时保持胶囊外观，不冒出顶栏和实色面板
-    state.root.classList.add(fromTrack ? 'is-track-dragging' : 'is-dragging');
+
+    if (waitLongPress) {
+        state.drag.timer = setTimeout(armNavDrag, NAV_LONG_PRESS_MS);
+        // 从按下就挂载：长按成功后要立刻阻止浏览器滚动，注册晚了可能漏掉第一个 touchmove
+        window.addEventListener('touchmove', blockNavTouchScroll, { passive: false });
+    } else {
+        // 收起态从轨道起拖时保持胶囊外观，不冒出顶栏和实色面板
+        state.root.classList.add(fromTrack ? 'is-track-dragging' : 'is-dragging');
+    }
 
     window.addEventListener('pointermove', moveNavDrag);
     window.addEventListener('pointerup', endNavDrag);
@@ -3046,6 +3106,13 @@ function startNavDrag(event) {
 function moveNavDrag(event) {
     const drag = state.drag;
     if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
+
+    // 长按前：移动超过容差就当作想滚列表，撤掉等待，交回浏览器原生滚动
+    if (!drag.armed) {
+        if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < NAV_LONG_PRESS_SLOP) return;
+        cancelPendingNavDrag();
+        return;
+    }
 
     const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);
     const cardTop = clampNavTop(event.clientY - drag.offsetY);
@@ -3076,6 +3143,7 @@ function endNavDrag(event) {
     if (!drag || event.pointerId !== drag.pointerId) return;
 
     state.drag = null;
+    clearTimeout(drag.timer);
     state.root?.classList.remove('is-dragging', 'is-track-dragging');
     if (drag.captureEl?.hasPointerCapture?.(drag.pointerId)) {
         drag.captureEl.releasePointerCapture(drag.pointerId);
@@ -3103,6 +3171,7 @@ function stopNavDragListeners() {
     window.removeEventListener('pointermove', moveNavDrag);
     window.removeEventListener('pointerup', endNavDrag);
     window.removeEventListener('pointercancel', endNavDrag);
+    window.removeEventListener('touchmove', blockNavTouchScroll);
 }
 
 function clearMessageNav() {
@@ -3324,6 +3393,7 @@ export function teardownMessageNav() {
     state.dismissed = false;
     state.shown = false;
     state.position = null;
+    clearTimeout(state.drag?.timer);
     state.drag = null;
     clearTimeout(state.flyTimer);
     state.flyTimer = null;

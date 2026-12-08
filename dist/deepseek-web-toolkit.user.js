@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.0013
+// @version      2026.12.09.0020
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -270,6 +270,8 @@
             /* 列表靠右对齐，展开时向左溢出容器；容器自身仍是 34px */
             justify-content: flex-end;
             user-select: none;
+            /* 轨道长按要进入移动模式，别让 iOS 弹出文字选择/放大镜 */
+            -webkit-touch-callout: none;
         }
 
         .dscf-msgnav.is-visible {
@@ -552,9 +554,14 @@
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
-            /* 轨道是拖动把手：触摸时把水平/垂直手势都留在脚本里，
-               否则页面滚动会先触发 pointercancel，拖动只走几像素 */
+            /* 收起态轨道是纯拖动把手：触摸手势全留给脚本，避免页面滚动先触发 pointercancel */
             touch-action: none;
+        }
+
+        /* 展开后竖滑要先能滚节点列表：浏览器接管纵向手势，长按进入移动模式后
+           再由脚本的 touchmove 阻止默认滚动（见 message-nav.js armNavDrag） */
+        .dscf-msgnav.is-open .dscf-msgnav-track {
+            touch-action: pan-y;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
@@ -2347,6 +2354,8 @@
 	var NAV_ATTR = "data-dscf-msgnav";
 	var FLASH_MS = 600;
 	var NAV_EDGE = 16;
+	var NAV_LONG_PRESS_MS = 300;
+	var NAV_LONG_PRESS_SLOP = 10;
 	var MIN_ENTRIES = 1;
 	var BRANCH_WAIT_MS = 1500;
 	var KEY_ATTRS = [
@@ -2985,6 +2994,9 @@
 		state.preview = preview;
 		root.addEventListener("click", () => {
 			if (!root.classList.contains("is-open")) openNav();
+		});
+		root.addEventListener("contextmenu", (event) => {
+			if (state.drag) event.preventDefault();
 		});
 		track.addEventListener("pointerdown", startNavDrag);
 		track.addEventListener("pointerover", (event) => {
@@ -4455,32 +4467,69 @@
 			state.root?.classList.remove("is-flying", "is-rail-drag");
 		}, 320);
 	}
-	function startNavDrag(event) {
-		if (event.button !== 0 || !state.root || !state.card) return;
-		if (event.target.closest?.("button")) return;
-		const fromTrack = event.currentTarget === state.track;
-		const railDrag = fromTrack && !state.root.classList.contains("is-open");
-		state.root.classList.toggle("is-rail-drag", railDrag);
-		hidePreview();
+	function blockNavTouchScroll(event) {
+		if (state.drag?.armed) event.preventDefault();
+	}
+	function armNavDrag() {
+		const drag = state.drag;
+		if (!drag || drag.armed || !state.root || !state.card) return;
+		drag.timer = null;
+		drag.armed = true;
 		clearTimeout(state.flyTimer);
 		state.flyTimer = null;
 		state.root.classList.remove("is-flying");
+		const card = state.card.getBoundingClientRect();
+		drag.offsetX = drag.startX - card.left;
+		drag.offsetY = drag.startY - card.top;
+		drag.cardLeft = card.left;
+		drag.cardTop = card.top;
+		positionNavCard(drag.side, card.left, card.top);
+		state.root.classList.add("is-track-dragging");
+	}
+	function cancelPendingNavDrag() {
+		const drag = state.drag;
+		if (!drag || drag.armed) return;
+		clearTimeout(drag.timer);
+		drag.timer = null;
+		state.drag = null;
+		stopNavDragListeners();
+	}
+	function startNavDrag(event) {
+		if (event.button !== 0 || state.drag || !state.root || !state.card) return;
+		if (event.target.closest?.("button")) return;
+		const fromTrack = event.currentTarget === state.track;
+		const railDrag = fromTrack && !state.root.classList.contains("is-open");
+		const waitLongPress = fromTrack && !railDrag && event.pointerType === "touch";
+		state.root.classList.toggle("is-rail-drag", railDrag);
+		hidePreview();
 		const side = state.position?.side === "left" ? "left" : "right";
 		const card = state.card.getBoundingClientRect();
-		positionNavCard(side, card.left, card.top);
+		if (!waitLongPress) {
+			clearTimeout(state.flyTimer);
+			state.flyTimer = null;
+			state.root.classList.remove("is-flying");
+			positionNavCard(side, card.left, card.top);
+		}
 		const captureEl = event.currentTarget instanceof Element ? event.currentTarget : state.card;
 		state.drag = {
 			pointerId: event.pointerId,
 			side,
 			fromTrack,
 			captureEl,
+			startX: event.clientX,
+			startY: event.clientY,
 			offsetX: event.clientX - card.left,
 			offsetY: event.clientY - card.top,
 			cardLeft: card.left,
 			cardTop: card.top,
-			moved: false
+			armed: !waitLongPress,
+			moved: false,
+			timer: null
 		};
-		state.root.classList.add(fromTrack ? "is-track-dragging" : "is-dragging");
+		if (waitLongPress) {
+			state.drag.timer = setTimeout(armNavDrag, NAV_LONG_PRESS_MS);
+			window.addEventListener("touchmove", blockNavTouchScroll, { passive: false });
+		} else state.root.classList.add(fromTrack ? "is-track-dragging" : "is-dragging");
 		window.addEventListener("pointermove", moveNavDrag);
 		window.addEventListener("pointerup", endNavDrag);
 		window.addEventListener("pointercancel", endNavDrag);
@@ -4488,6 +4537,11 @@
 	function moveNavDrag(event) {
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
+		if (!drag.armed) {
+			if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < NAV_LONG_PRESS_SLOP) return;
+			cancelPendingNavDrag();
+			return;
+		}
 		const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);
 		const cardTop = clampNavTop(event.clientY - drag.offsetY);
 		if (!drag.moved) {
@@ -4512,6 +4566,7 @@
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId) return;
 		state.drag = null;
+		clearTimeout(drag.timer);
 		state.root?.classList.remove("is-dragging", "is-track-dragging");
 		if (drag.captureEl?.hasPointerCapture?.(drag.pointerId)) drag.captureEl.releasePointerCapture(drag.pointerId);
 		stopNavDragListeners();
@@ -4527,6 +4582,7 @@
 		window.removeEventListener("pointermove", moveNavDrag);
 		window.removeEventListener("pointerup", endNavDrag);
 		window.removeEventListener("pointercancel", endNavDrag);
+		window.removeEventListener("touchmove", blockNavTouchScroll);
 	}
 	function clearMessageNav() {
 		detachScroller();
@@ -4702,6 +4758,7 @@
 		state.dismissed = false;
 		state.shown = false;
 		state.position = null;
+		clearTimeout(state.drag?.timer);
 		state.drag = null;
 		clearTimeout(state.flyTimer);
 		state.flyTimer = null;
