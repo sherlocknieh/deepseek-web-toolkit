@@ -3109,6 +3109,12 @@ function cancelPendingNavDrag() {
     stopNavDragListeners();
 }
 
+// 收起态轨道手势开始后阻止原生滚动：部分移动浏览器对 touch-action:none 处理不彻底，
+// 不挡住的话手指会穿透去滚网页
+function blockRailTouchScroll(event) {
+    if (state.drag) event.preventDefault();
+}
+
 // [导航顶栏/节点轨道] 拖动：按下记录指针与卡片的相对位置，超过阈值后卡片按指针双轴移动；
 // 松手按指针所在半屏吸附左/右边缘并滑过去。事件挂到 window，指针移出胶囊也不丢。
 // 收起态轨道先等长按/方向判定：竖滑转发给对话正文，横滑或长按才移动面板；
@@ -3180,6 +3186,9 @@ function startNavDrag(event) {
         // 收起态从轨道起拖时保持胶囊外观，不冒出顶栏和实色面板
         state.root.classList.add(fromTrack ? 'is-track-dragging' : 'is-dragging');
     }
+
+    // 收起态轨道手势全程不让浏览器原生滚动插手，避免穿透到网页
+    if (railDrag) window.addEventListener('touchmove', blockRailTouchScroll, { passive: false });
 
     window.addEventListener('pointermove', moveNavDrag);
     window.addEventListener('pointerup', endNavDrag);
@@ -3284,6 +3293,7 @@ function stopNavDragListeners() {
     window.removeEventListener('pointermove', moveNavDrag);
     window.removeEventListener('pointerup', endNavDrag);
     window.removeEventListener('pointercancel', endNavDrag);
+    window.removeEventListener('touchmove', blockRailTouchScroll);
 }
 
 function clearMessageNav() {

@@ -474,6 +474,19 @@ export function addCSSClass() {
             touch-action: none;
         }
 
+        /* 收起态可视轨道只有 34px，拇指容易落在竖线左侧的透明区：
+           向左扩一圈透明命中区（总计约 50px），仍远小于预览列，不挡正文点击 */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-track::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: -16px;
+            right: 0;
+            pointer-events: auto;
+            touch-action: none;
+        }
+
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
             cursor: grabbing;
         }

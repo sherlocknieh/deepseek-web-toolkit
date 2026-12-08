@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.0044
+// @version      2026.12.09.0103
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -556,6 +556,19 @@
             cursor: grab;
             /* 轨道手势全留给脚本：收起态竖滑转发给对话正文、长按/横滑移动面板，
                展开态直接移动；不让浏览器原生滚动先抢走手势 */
+            touch-action: none;
+        }
+
+        /* 收起态可视轨道只有 34px，拇指容易落在竖线左侧的透明区：
+           向左扩一圈透明命中区（总计约 50px），仍远小于预览列，不挡正文点击 */
+        .dscf-msgnav:not(.is-open) .dscf-msgnav-track::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            bottom: 0;
+            left: -16px;
+            right: 0;
+            pointer-events: auto;
             touch-action: none;
         }
 
@@ -4545,6 +4558,9 @@
 		state.drag = null;
 		stopNavDragListeners();
 	}
+	function blockRailTouchScroll(event) {
+		if (state.drag) event.preventDefault();
+	}
 	function startNavDrag(event) {
 		if (event.button !== 0 || state.drag || !state.root || !state.card) return;
 		if (event.target.closest?.("button")) return;
@@ -4599,6 +4615,7 @@
 			};
 			state.root.classList.add(fromTrack ? "is-track-dragging" : "is-dragging");
 		}
+		if (railDrag) window.addEventListener("touchmove", blockRailTouchScroll, { passive: false });
 		window.addEventListener("pointermove", moveNavDrag);
 		window.addEventListener("pointerup", endNavDrag);
 		window.addEventListener("pointercancel", endNavDrag);
@@ -4673,6 +4690,7 @@
 		window.removeEventListener("pointermove", moveNavDrag);
 		window.removeEventListener("pointerup", endNavDrag);
 		window.removeEventListener("pointercancel", endNavDrag);
+		window.removeEventListener("touchmove", blockRailTouchScroll);
 	}
 	function clearMessageNav() {
 		detachScroller();
