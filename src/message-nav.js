@@ -2868,9 +2868,23 @@ function navLeftSnap() {
     return Math.min(navLeftBound() + NAV_EDGE, navMaxLeft());
 }
 
-// 卡片（展开后的 240 宽面板）横向夹在对话区内；拖动与飞行都以卡片左侧坐标为基准
-function clampNavLeft(left) {
-    return Math.min(Math.max(navLeftBound(), left), navMaxLeft());
+// 窄屏拖动时横向至少保留的可见宽度：吸附边距 + 贴边轨道，保证松手前还抓得住卡片
+function navDragKeepVisible() {
+    return NAV_EDGE + (state.root?.offsetWidth || 34);
+}
+
+// 拖动时卡片横向范围：宽屏与收起态仍整块夹在对话区内；窄屏展开态卡片比半屏还宽，
+// 按视口夹住只剩不到 100px 行程，改为允许跟手越过边缘、至少留一条可见，
+// 松手后再按半屏吸附回视野内。文档：docs/features/message-nav.md「工具条整条可拖」
+function clampNavDragLeft(left) {
+    const width = state.card?.offsetWidth || 0;
+    const min = navLeftBound();
+    const max = navMaxLeft();
+    if (!width || width <= window.innerWidth / 2) {
+        return Math.min(Math.max(min, left), max);
+    }
+    const keep = navDragKeepVisible();
+    return Math.min(Math.max(min - width + keep, left), window.innerWidth - keep);
 }
 
 // 卡片可移动的纵向范围由卡片高度决定：顶边 0（贴顶）到「视口高 - 卡片高」（贴底）
@@ -2986,7 +3000,7 @@ function flyNavTo(side, cardLeft, cardTop) {
 }
 
 // [导航顶栏/节点轨道] 拖动：按下记录指针与卡片的相对位置，超过阈值后卡片按指针双轴移动；
-// 松手按卡片中线所在半屏吸附左/右边缘并滑过去。事件挂到 window，指针移出胶囊也不丢
+// 松手按指针所在半屏吸附左/右边缘并滑过去。事件挂到 window，指针移出胶囊也不丢
 function startNavDrag(event) {
     if (event.button !== 0 || !state.root || !state.card) return;
     // 顶栏上的按钮各自处理点击，按下时不要起拖
@@ -3033,7 +3047,7 @@ function moveNavDrag(event) {
     const drag = state.drag;
     if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
 
-    const cardLeft = clampNavLeft(event.clientX - drag.offsetX);
+    const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);
     const cardTop = clampNavTop(event.clientY - drag.offsetY);
     if (!drag.moved) {
         if (Math.hypot(cardLeft - drag.cardLeft, cardTop - drag.cardTop) < 3) return;
@@ -3073,11 +3087,11 @@ function endNavDrag(event) {
     }
     if (drag.fromTrack) swallowNextClick();
 
-    const width = state.card.offsetWidth;
-    // 取消（如系统手势打断）时留在原吸附边，不按可能为 0 的指针位置重算
+    // 取消（如系统手势打断）时留在原吸附边，不按可能为 0 的指针位置重算。
+    // 按指针而不是卡片中线判定：窄屏卡片比半屏还宽，中线永远落在右半屏，会拖不回左侧
     const side = event.type === 'pointercancel'
         ? drag.side
-        : (drag.cardLeft + width / 2 < window.innerWidth / 2 ? 'left' : 'right');
+        : (event.clientX < window.innerWidth / 2 ? 'left' : 'right');
     const cardLeft = side === 'left'
         ? navLeftSnap()
         : Math.max(navLeftBound(), navMaxLeft() - NAV_EDGE);

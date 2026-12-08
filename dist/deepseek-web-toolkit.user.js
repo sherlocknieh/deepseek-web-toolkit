@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.2342
+// @version      2026.12.09.0013
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -552,6 +552,9 @@
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
+            /* 轨道是拖动把手：触摸时把水平/垂直手势都留在脚本里，
+               否则页面滚动会先触发 pointercancel，拖动只走几像素 */
+            touch-action: none;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
@@ -4360,8 +4363,16 @@
 	function navLeftSnap() {
 		return Math.min(navLeftBound() + NAV_EDGE, navMaxLeft());
 	}
-	function clampNavLeft(left) {
-		return Math.min(Math.max(navLeftBound(), left), navMaxLeft());
+	function navDragKeepVisible() {
+		return NAV_EDGE + (state.root?.offsetWidth || 34);
+	}
+	function clampNavDragLeft(left) {
+		const width = state.card?.offsetWidth || 0;
+		const min = navLeftBound();
+		const max = navMaxLeft();
+		if (!width || width <= window.innerWidth / 2) return Math.min(Math.max(min, left), max);
+		const keep = navDragKeepVisible();
+		return Math.min(Math.max(min - width + keep, left), window.innerWidth - keep);
 	}
 	function clampNavTop(top) {
 		const height = state.root?.getBoundingClientRect().height || 0;
@@ -4477,7 +4488,7 @@
 	function moveNavDrag(event) {
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
-		const cardLeft = clampNavLeft(event.clientX - drag.offsetX);
+		const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);
 		const cardTop = clampNavTop(event.clientY - drag.offsetY);
 		if (!drag.moved) {
 			if (Math.hypot(cardLeft - drag.cardLeft, cardTop - drag.cardTop) < 3) return;
@@ -4509,8 +4520,7 @@
 			return;
 		}
 		if (drag.fromTrack) swallowNextClick();
-		const width = state.card.offsetWidth;
-		const side = event.type === "pointercancel" ? drag.side : drag.cardLeft + width / 2 < window.innerWidth / 2 ? "left" : "right";
+		const side = event.type === "pointercancel" ? drag.side : event.clientX < window.innerWidth / 2 ? "left" : "right";
 		flyNavTo(side, side === "left" ? navLeftSnap() : Math.max(navLeftBound(), navMaxLeft() - NAV_EDGE), clampNavTop(drag.cardTop));
 	}
 	function stopNavDragListeners() {

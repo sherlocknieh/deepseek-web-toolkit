@@ -467,6 +467,9 @@ export function addCSSClass() {
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
+            /* 轨道是拖动把手：触摸时把水平/垂直手势都留在脚本里，
+               否则页面滚动会先触发 pointercancel，拖动只走几像素 */
+            touch-action: none;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
