@@ -572,14 +572,6 @@ export function addCSSClass() {
             color: var(--dscf-nav-active);
         }
 
-        .dscf-msgnav-trackdot.is-active {
-            transform: scale(1.2);
-        }
-
-        .dscf-msgnav-trackdot.is-branch.is-active {
-            transform: translate(-50%, -50%) scale(1.2);
-        }
-
         /* 两列联动：悬停预览列时轨道节点放大，悬停轨道时预览行轻微着色 */
         .dscf-msgnav-item.is-hover {
             background-color: rgba(103, 112, 254, 0.08);

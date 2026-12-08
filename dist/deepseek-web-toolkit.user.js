@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.2319
+// @version      2026.12.08.2325
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -655,14 +655,6 @@
 
         .dscf-msgnav-trackdot:not(.is-off) {
             color: var(--dscf-nav-active);
-        }
-
-        .dscf-msgnav-trackdot.is-active {
-            transform: scale(1.2);
-        }
-
-        .dscf-msgnav-trackdot.is-branch.is-active {
-            transform: translate(-50%, -50%) scale(1.2);
         }
 
         /* 两列联动：悬停预览列时轨道节点放大，悬停轨道时预览行轻微着色 */
