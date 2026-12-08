@@ -8,7 +8,7 @@ nub run hooks   # 指向 .dev/githooks，启用提交前自动升版本+构建
 nub run dev
 ```
 
-把终端输出的 `http://127.0.0.1:5174/install.user.js` 装进油猴，打开 https://chat.deepseek.com 。`nub run dev` 会 watch 构建并把最新产物原样提供在该地址；改完代码重新打开安装地址、点「更新」即可，不做页面内热更新。端口可用 `--port <值>` 或 `US_DEV_PORT` 覆盖，启动时会自动打开安装页。
+把终端输出的 `http://127.0.0.1:5174/install.user.js` 装进油猴，打开 https://chat.deepseek.com 。`nub run dev` 会 watch 构建并把最新产物原样提供在该地址；改完代码重新打开安装地址、点「更新」即可，不做页面内热更新。端口可用 `--port <值>` 或 `US_DEV_PORT` 覆盖；默认端口被占用时自动 +1 顺延（最多 20 次，终端会打印实际地址），启动时会自动打开安装页。
 
 整份脚本由脚本管理器注入，不依赖 localhost 脚本源，因此 ChatGPT / Gemini 的 CSP 不会拦截调试。
 

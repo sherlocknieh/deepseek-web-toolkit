@@ -26,8 +26,11 @@ const bundlePath = path.join(DEV_DIR, 'build', project.output);
 
 // 端口优先级：--port <值> > US_DEV_PORT > 5174；Number() 失败时回落到默认值
 const portFlag = process.argv.indexOf('--port');
-const port = Number(process.argv[portFlag + 1]) || Number(process.env.US_DEV_PORT) || 5174;
-const origin = `http://127.0.0.1:${port}`;
+let port = Number(process.argv[portFlag + 1]) || Number(process.env.US_DEV_PORT) || 5174;
+// 端口被占用时向后顺延：调试服务常被上一次的 watch 占着，手动腾端口太啰嗦
+const MAX_PORT_TRIES = 20;
+// 安装页与终端提示在用时才取 origin，端口顺延后自动跟随
+let origin = `http://127.0.0.1:${port}`;
 
 // 每次构建都换一个更大的版本号，脚本管理器的安装页才会认成「新版本」
 const baseVersion = readVersion(path.join(DEV_DIR, 'version.txt')) || '0.0.0.0';
@@ -72,13 +75,8 @@ const server = createServer(async (req, res) => {
     }
 });
 
-server.on('error', (error) => {
-    console.error(`[${project.name}] 端口 ${port} 不可用：${error.message}（用 --port 换一个）`);
-    watcher.close();
-    process.exit(1);
-});
-
-server.listen(port, '127.0.0.1', () => {
+let portTries = 0;
+const onListening = () => {
     const url = `${origin}/install.user.js`;
     console.log(`\n[${project.name}] 安装地址：${url}`);
     console.log(`[${project.name}] 装一次即可，改完代码重新打开该地址点「更新」。\n`);
@@ -87,7 +85,27 @@ server.listen(port, '127.0.0.1', () => {
         ? ['cmd', ['/c', 'start', '', url]]
         : process.platform === 'darwin' ? ['open', [url]] : ['xdg-open', [url]];
     spawn(cmd, args, { detached: true, stdio: 'ignore' }).on('error', () => {}).unref();
+};
+
+// 不把回调传给 listen：重试时回调会累积，成功那次会被调用多次
+server.once('listening', onListening);
+
+server.on('error', (error) => {
+    if (error.code === 'EADDRINUSE' && portTries < MAX_PORT_TRIES) {
+        portTries += 1;
+        const busy = port;
+        port += 1;
+        origin = `http://127.0.0.1:${port}`;
+        console.log(`[${project.name}] 端口 ${busy} 已被占用，改用 ${port}`);
+        server.listen(port, '127.0.0.1');
+        return;
+    }
+    console.error(`[${project.name}] 端口 ${port} 不可用：${error.message}（已试 ${portTries + 1} 个端口，用 --port 或 US_DEV_PORT 指定）`);
+    watcher.close();
+    process.exit(1);
 });
+
+server.listen(port, '127.0.0.1');
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
     process.on(signal, () => {

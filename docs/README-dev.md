@@ -85,7 +85,7 @@
 
 非 DeepSeek 站点注入通用样式并启动消息导航后就结束：图标字体在 cdnjs、copy-tex 在 jsdelivr，会被 ChatGPT / Gemini 的 CSP 拦下，Gemini 还会因 Trusted Types 在设置 `script.src` 时抛错，所以这两项必须留在 DeepSeek 分支。
 
-`nub run dev` 用 watch 构建把产物写到 `.dev/build/`，并把最新版本原样提供在 `http://127.0.0.1:5174/install.user.js`；不做 loader 热更新，改完代码重开该地址点「更新」即可。整份脚本由脚本管理器注入，不依赖页面 CSP。
+`nub run dev` 用 watch 构建把产物写到 `.dev/build/`，并把最新版本原样提供在 `http://127.0.0.1:5174/install.user.js`；端口被占用时自动 +1 顺延并打印实际地址，不做 loader 热更新，改完代码重开该地址点「更新」即可。整份脚本由脚本管理器注入，不依赖页面 CSP。
 
 `runtime.js` 在注入时回收上一轮实例：重复安装或脚本管理器重跑入口时，入口用 `runtime.initialized` 判断并 `runtime.dispose()`，清理函数登记在 `runtime.disposers`。
 
