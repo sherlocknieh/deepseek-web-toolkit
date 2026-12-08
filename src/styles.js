@@ -542,7 +542,7 @@ export function addCSSClass() {
         }
 
         /* 轨道节点是问答图标：提问是圆圈问号、回答是带尾巴的气泡；
-           根节点「回到顶部」不是问答，用回到顶部图标 */
+           根节点「回到顶部」不是问答，用带圆圈的回到顶部图标 */
         .dscf-msgnav-trackdot {
             position: absolute;
             left: 50%;

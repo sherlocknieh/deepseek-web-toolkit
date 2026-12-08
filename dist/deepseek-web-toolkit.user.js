@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.2328
+// @version      2026.12.08.2339
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -627,7 +627,7 @@
         }
 
         /* 轨道节点是问答图标：提问是圆圈问号、回答是带尾巴的气泡；
-           根节点「回到顶部」不是问答，用回到顶部图标 */
+           根节点「回到顶部」不是问答，用带圆圈的回到顶部图标 */
         .dscf-msgnav-trackdot {
             position: absolute;
             left: 50%;
@@ -3120,6 +3120,7 @@
 	var EYE_OFF_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.6 8C3.1 5.2 5.3 3.6 8 3.6s4.9 1.6 6.4 4.4C12.9 10.8 10.7 12.4 8 12.4S3.1 10.8 1.6 8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><circle cx=\"8\" cy=\"8\" r=\"1.9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><path d=\"M3.2 12.8 12.8 3.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>";
 	var GRIP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"currentColor\"><circle cx=\"6\" cy=\"4.5\" r=\"1\"/><circle cx=\"10\" cy=\"4.5\" r=\"1\"/><circle cx=\"6\" cy=\"8\" r=\"1\"/><circle cx=\"10\" cy=\"8\" r=\"1\"/><circle cx=\"6\" cy=\"11.5\" r=\"1\"/><circle cx=\"10\" cy=\"11.5\" r=\"1\"/></g></svg>";
 	var TO_TOP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
+	var ROOT_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M5 4.6h6M8 11.8V6.4M5.9 8.5 8 6.4l2.1 2.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
 	function createBarButton(className, icon, label, onClick) {
 		const button = document.createElement("button");
 		button.type = "button";
@@ -3945,7 +3946,7 @@
 		row.dataset.trackKey = ROOT_KEY;
 		const dot = document.createElement("span");
 		dot.className = "dscf-msgnav-trackdot is-user is-rootdot" + (displayActiveKey() === ROOT_KEY ? " is-active" : "");
-		dot.innerHTML = TO_TOP_ICON;
+		dot.innerHTML = ROOT_ICON;
 		dot.dataset.key = ROOT_KEY;
 		dot.dataset.preview = "回到顶部";
 		dot.title = "回到会话顶部";
@@ -4037,7 +4038,7 @@
 		const displayKey = displayActiveKey();
 		const rootDot = document.createElement("span");
 		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (displayKey === ROOT_KEY ? " is-active" : " is-off");
-		rootDot.innerHTML = TO_TOP_ICON;
+		rootDot.innerHTML = ROOT_ICON;
 		rootDot.dataset.key = ROOT_KEY;
 		rootDot.dataset.preview = "回到顶部";
 		rootDot.title = "回到会话顶部";
@@ -4128,7 +4129,7 @@
 		rootRow.innerHTML = branchRootLinesMarkup(model, highlight, width, xAt, view);
 		const rootDot = document.createElement("span");
 		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (displayKey === ROOT_KEY ? " is-active" : " is-off");
-		rootDot.innerHTML = TO_TOP_ICON;
+		rootDot.innerHTML = ROOT_ICON;
 		rootDot.dataset.key = ROOT_KEY;
 		rootDot.dataset.preview = "回到顶部";
 		rootDot.title = "回到会话顶部";

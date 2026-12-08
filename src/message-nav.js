@@ -1195,6 +1195,13 @@ const TO_TOP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="fals
     + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
     + '</svg>';
 
+// 轨道根节点：带外圈的回到顶部图标，与圆圈问号同轮廓
+const ROOT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
+    + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
+    + '<path d="M5 4.6h6M8 11.8V6.4M5.9 8.5 8 6.4l2.1 2.1" fill="none" stroke="currentColor"'
+    + ' stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>'
+    + '</svg>';
+
 // 顶栏图标按钮：图标与点击行为不同，统一样式由 .dscf-msgnav-tools button 提供
 function createBarButton(className, icon, label, onClick) {
     const button = document.createElement('button');
@@ -2340,7 +2347,7 @@ function makeRootTrackRow() {
     const dot = document.createElement('span');
     dot.className = 'dscf-msgnav-trackdot is-user is-rootdot'
         + (displayActiveKey() === ROOT_KEY ? ' is-active' : '');
-    dot.innerHTML = TO_TOP_ICON;
+    dot.innerHTML = ROOT_ICON;
     dot.dataset.key = ROOT_KEY;
     dot.dataset.preview = '回到顶部';
     dot.title = '回到会话顶部';
@@ -2451,7 +2458,7 @@ function renderBranchRail() {
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
-    rootDot.innerHTML = TO_TOP_ICON;
+    rootDot.innerHTML = ROOT_ICON;
     rootDot.dataset.key = ROOT_KEY;
     rootDot.dataset.preview = '回到顶部';
     rootDot.title = '回到会话顶部';
@@ -2561,7 +2568,7 @@ function renderBranchTree() {
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
-    rootDot.innerHTML = TO_TOP_ICON;
+    rootDot.innerHTML = ROOT_ICON;
     rootDot.dataset.key = ROOT_KEY;
     rootDot.dataset.preview = '回到顶部';
     rootDot.title = '回到会话顶部';
