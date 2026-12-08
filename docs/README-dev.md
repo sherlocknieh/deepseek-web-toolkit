@@ -98,7 +98,7 @@
 - 滚动区 `.ds-scroll-area`；内容 `._77cdc67`；置顶分组标题“置顶”/“Pinned”。
 - 会话项 `<a class="_546d736" href="/a/chat/s/<id>">`，子元素 `[0]` 焦点环、`[1]` 标题、`[2]` “更多”。
 - 选中 class `b64fb9ae`；菜单项文字在 `.ds-dropdown-menu-option__label`。
-- 消息项带 `data-virtual-list-item-key`，**值就是服务端 `chat_messages[].message_id`**（不是会话内序号；切会话会整份换新）；回答正文包在 `.ds-assistant-message-main-content` 里，思考块（标题栏 + `.ds-think-content`）在它外面，折叠后思考内容会从 DOM 消失，只剩标题栏。
+- 消息项带 `data-virtual-list-item-key`：回答行的值就是服务端 `chat_messages[].message_id`，**用户消息行可能是负数客户端 key**（同一会话里随重渲染变化），真实 id 先读页面 React props 的 `messageId`（`unsafeWindow`，由 `refreshVirtualIds` 建映射），读不到时按「提问行紧跟的回答行」反推——历史树里回答的 `parent_id` 就是这条提问。识别、选中同步、跳转和原生切换器定位都按映射后的 id 对齐，不要直接比属性值；切会话整份换新。回答正文包在 `.ds-assistant-message-main-content` 里，思考块（标题栏 + `.ds-think-content`）在它外面，折叠后思考内容会从 DOM 消失，只剩标题栏。
 - 有兄弟版本的消息行内会出现原生版本切换器：一段纯文本 `n / m`，左右各一颗 `role=button`（禁用侧带 `ds-button--disabled`）；切换是纯前端重渲染，不发请求。导航只按这个文本结构定位，不依赖外层混淆 class。
 - 混淆 class 是脆弱契约，改选择器时同步 `dom.js` 与 `main.js` 的 `checkFrontUpdating`。
 

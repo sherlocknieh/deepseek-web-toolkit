@@ -1,4 +1,4 @@
-import { runtime } from './runtime.js';
+import { runtime, getPageWindow } from './runtime.js';
 import { storageGet, storageSet } from './storage.js';
 import { NAV_POSITION_KEY } from './constants.js';
 import { fetchHistoryMessages } from './api.js';
@@ -187,6 +187,79 @@ function resolveAdapter() {
     ) || null;
 }
 
+// DeepSeek 用户消息行的 data-virtual-list-item-key 是负数客户端 key，不是服务端 message_id。
+// 映射优先读页面 React props 的 messageId；沙箱里读不到页面对象时，用「提问行紧跟的回答行」
+// 反推：历史树里回答的 parent 就是这条提问（DeepSeek 的 DOM 顺序固定为问、答）。
+// 映射随每轮识别重建，避免客户端 key 复用后指向旧消息（docs/README-dev.md「DeepSeek DOM 契约」）
+const VIRTUAL_KEY_PREFIX = 'k:data-virtual-list-item-key:';
+let virtualIds = new Map();
+
+function refreshVirtualIds() {
+    virtualIds = new Map();
+    if (!ADAPTER || !ADAPTER.branchHistory) return;
+    const rows = dropNested(Array.from(document.querySelectorAll(ADAPTER.selector)));
+    const negatives = rows.filter(el => (el.getAttribute('data-virtual-list-item-key') || '')[0] === '-');
+    if (!negatives.length) return;
+
+    // 1) 页面上下文能读到 React 元素时最准：直接拿组件 props.messageId
+    const doc = getPageWindow()?.document;
+    if (doc) {
+        try {
+            for (const el of doc.querySelectorAll('[data-virtual-list-item-key]')) {
+                const value = el.getAttribute('data-virtual-list-item-key');
+                // 正数就是服务端 id；只有负数客户端 key 需要回查
+                if (!value || value[0] !== '-') continue;
+                const id = fiberMessageId(el);
+                if (id) virtualIds.set(value, id);
+            }
+        } catch (e) {
+            // 前端换实现时保持原 key，跳转退回 DOM 清单的兜底
+        }
+    }
+
+    // 2) 读不到页面对象时按结构反推：用户行后面紧跟的回答行有真实 id，
+    //    它的 parent 就是这条提问
+    const model = state.branch;
+    if (!model) return;
+    for (let index = 0; index < rows.length - 1; index += 1) {
+        const el = rows[index];
+        const value = el.getAttribute('data-virtual-list-item-key') || '';
+        if (value[0] !== '-' || virtualIds.has(value)) continue;
+        if (!ADAPTER.role || ADAPTER.role(el) !== 'USER') continue;
+        const answerId = rows[index + 1].getAttribute('data-virtual-list-item-key');
+        const answer = answerId && model.nodes.get(answerId);
+        const parent = answer && answer.parentId != null ? model.nodes.get(answer.parentId) : null;
+        if (answer && answer.role === 'ASSISTANT' && parent && parent.role === 'USER') {
+            virtualIds.set(value, parent.id);
+        }
+    }
+}
+
+// 从 DOM 元素往上找 React fiber 的 messageId（组件自己传的 props.messageId，
+// 或包装层 props.value.messageId）；找不到就返回 null
+function fiberMessageId(el) {
+    try {
+        for (const prop of Object.keys(el)) {
+            if (!/^__react(Fiber|InternalInstance)\$/.test(prop)) continue;
+            let fiber = el[prop];
+            for (let depth = 0; fiber && depth < 10; depth += 1, fiber = fiber.return) {
+                const props = fiber.memoizedProps;
+                if (!props || typeof props !== 'object') continue;
+                if (props.messageId != null && props.messageId !== '') return String(props.messageId);
+                if (props.value && props.value.messageId != null) return String(props.value.messageId);
+            }
+        }
+    } catch (e) {
+        // fiber 结构变化只影响这一条，保持原 key
+    }
+    return null;
+}
+
+// 导航 key → 消息 id（只认 DeepSeek 的虚拟列表前缀）
+function branchIdOfKey(key) {
+    return key && key.startsWith(VIRTUAL_KEY_PREFIX) ? key.slice(VIRTUAL_KEY_PREFIX.length) : null;
+}
+
 const state = {
     scroller: null,
     topInset: 0,
@@ -365,13 +438,30 @@ function resolveScroller(blocks) {
 function attrKey(el) {
     for (const attr of KEY_ATTRS) {
         const value = el.getAttribute(attr);
-        if (value) return 'k:' + attr + ':' + value;
+        if (!value) continue;
+        // 负数虚拟 key 换成真实消息 id，导航 key 才能和分支树对齐
+        const id = attr === 'data-virtual-list-item-key' ? virtualIds.get(value) : null;
+        return 'k:' + attr + ':' + (id || value);
     }
     return null;
 }
 
+// DOM 行对应的服务端消息 id；没有虚拟列表标识时返回 null
+function elementMessageId(el) {
+    return branchIdOfKey(attrKey(el));
+}
+
+// 按真实消息 id 找当前挂载的消息行：用户消息的虚拟 key 是负数客户端 key，不能直接按属性查
+function findBlockById(id) {
+    if (id == null) return null;
+    refreshVirtualIds();
+    const target = String(id);
+    return getMessageBlocks().find(el => elementMessageId(el) === target) || null;
+}
+
 // 识别一轮：只读当前挂载的块；没有标识的块留空，交给 mergePass 补认
 function readPass() {
+    refreshVirtualIds();
     return getMessageBlocks().map((el, index) => {
         const role = detectRole(el, index);
         const text = readText(el);
@@ -520,6 +610,7 @@ function isUserEntry(entry) {
 // 找到块的当前节点：挂载着就直接用，卸载后按稳定 key 在当前窗口里找回来
 function findBlock(item) {
     if (item.el && item.el.isConnected) return item.el;
+    refreshVirtualIds();
     const block = item.key
         ? getMessageBlocks().find(el => (attrKey(el) || identity.byEl.get(el)) === item.key)
         : null;
@@ -601,23 +692,47 @@ function jumpToKey(key, el, activeKey, reply = false, retry = true) {
     setActive(activeKey);
 }
 
-// 目标不在当前挂载窗口里：按它在全局清单里的位置估算滚动距离，滚过去后等一次渲染再重试。
-// 只重试一次，避免站点始终不渲染时反复拉扯滚动位置
+// 目标不在当前挂载窗口里：按它在清单（分支图里是消息表）中的位置估算滚动距离，
+// 滚过去后轮询等虚拟列表把目标挂上再精确对齐。用户自己动手滚动就立刻停手，
+// 超时仍不出现就放弃，避免站点始终不渲染时反复拉扯滚动位置
 function jumpToUnmounted(key, activeKey, reply) {
     const scroller = state.scroller;
+    if (!scroller) return;
+
     const index = state.items.findIndex(item => item.key === key);
-    if (!scroller || index < 0) return;
+    const model = state.branch;
+    const id = branchIdOfKey(key);
+    let ratio = null;
+    if (index >= 0) {
+        ratio = state.items.length > 1 ? index / (state.items.length - 1) : 0;
+    } else if (model && id && model.orderIndex.has(id)) {
+        // 分支图的节点来自完整消息树，DOM 清单还没发现它时按树里的顺序估位置
+        ratio = model.orderIndex.get(id) / Math.max(1, model.nodes.size - 1);
+    }
+    if (ratio == null) return;
 
     lockActiveOnJump();
-    const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-    scroller.scrollTop = state.items.length > 1 ? (index / (state.items.length - 1)) * max : 0;
+    // 虚拟列表挂载新行后 scrollHeight 会变，估算位置按当前高度重算
+    const estimatedTop = () => ratio * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+    scroller.scrollTop = estimatedTop();
     setActive(activeKey);
 
-    setTimeout(() => {
+    const started = Date.now();
+    const settle = () => {
+        if (state.awaitScroll) return;
         const item = state.itemsByKey.get(key);
-        const block = item && findBlock(item);
-        if (block) jumpToKey(key, block, activeKey, reply, false);
-    }, 400);
+        const block = (id && findBlockById(id)) || (item && findBlock(item));
+        if (block) {
+            jumpToKey(key, block, activeKey, reply, false);
+            return;
+        }
+        if (Date.now() - started > 1200) return;
+        // 站点可能把滚动位置拉回原位：保持估算位置直到目标行出现
+        const want = estimatedTop();
+        if (Math.abs(scroller.scrollTop - want) > 4) scroller.scrollTop = want;
+        setTimeout(settle, 100);
+    };
+    setTimeout(settle, 250);
 }
 
 // 点分支图顶部的根节点：回到会话顶部，但高亮只留在根节点；
@@ -1114,7 +1229,7 @@ function jumpLabel(entry) {
 
 // 消息 id → 导航 key，和 attrKey 生成的格式保持一致，才能和当前路径条目对上
 function messageKey(id) {
-    return 'k:data-virtual-list-item-key:' + id;
+    return VIRTUAL_KEY_PREFIX + id;
 }
 
 // 会话 id 只在 DeepSeek 会话页路径里；首页 / 分享页没有可拉的树
@@ -1439,10 +1554,7 @@ function buildBranchView(model, full) {
 
 // 选中节点的消息 id；没有选中时返回 null
 function activeBranchId() {
-    const key = state.activeKey;
-    return key && key.startsWith('k:data-virtual-list-item-key:')
-        ? key.slice('k:data-virtual-list-item-key:'.length)
-        : null;
+    return branchIdOfKey(state.activeKey);
 }
 
 // 当前选中节点到根的路径：高亮只覆盖这一条路径，不把整条当前分支的后续节点都算进去
@@ -1768,21 +1880,17 @@ async function scrollBranchRoot() {
     scroller.scrollTop = 0;
     const model = state.branch;
     const topId = model?.path?.[0]?.id || model?.roots?.[0]?.id || null;
-    const selector = topId
-        ? `[data-virtual-list-item-key="${topId}"]`
-        : '[data-virtual-list-item-key]';
     const started = Date.now();
     // 等顶部那条消息挂上，站点重渲染期间最多等 400ms
     while (Date.now() - started < 400) {
-        if (document.querySelector(selector)) return;
+        if (topId ? findBlockById(topId) : getMessageBlocks()[0]) return;
         await sleep(60);
     }
 }
 
 // 目标块没挂载时先按它在消息表里的位置粗滚过去，再轮询等虚拟列表把它渲染出来
 async function ensureNodeRow(id, timeout) {
-    const selector = `[data-virtual-list-item-key="${id}"]`;
-    let el = document.querySelector(selector);
+    let el = findBlockById(id);
     if (el) return el;
 
     const model = state.branch;
@@ -1799,7 +1907,7 @@ async function ensureNodeRow(id, timeout) {
             const desired = (index / total) * max;
             if (Math.abs(scroller.scrollTop - desired) > 4) scroller.scrollTop = desired;
         }
-        el = document.querySelector(selector);
+        el = findBlockById(id);
         if (el) return el;
         await sleep(80);
     }
@@ -1871,10 +1979,11 @@ async function switchAtNode(siblings, currentId, targetIndex) {
 // 已挂载消息回溯，把实际选中的父子关系写回 selected
 function syncSelectionFromDom(model) {
     let deepest = null;
+    refreshVirtualIds();
     // 这里读原始 DOM 而不是 getMessageBlocks()：切换瞬间新分支的节点已经挂上，
     // 但虚拟列表可能还没给它们尺寸，按可见矩形过滤会误以为路径只到分叉点
     for (const el of document.querySelectorAll('[data-virtual-list-item-key]')) {
-        const id = el.getAttribute('data-virtual-list-item-key');
+        const id = elementMessageId(el);
         const node = id ? model.nodes.get(id) : null;
         if (node && (!deepest || node.depth > deepest.depth)) deepest = node;
     }
@@ -2024,8 +2133,9 @@ async function loadBranch(chatId) {
         endBranchWait(chatId);
         // 记下试过的进度：空会话或接口失败时不再每轮刷新都重拉
         let maxDomId = 0;
+        refreshVirtualIds();
         for (const el of getMessageBlocks()) {
-            const id = Number(el.getAttribute('data-virtual-list-item-key'));
+            const id = Number(elementMessageId(el));
             if (Number.isFinite(id)) maxDomId = Math.max(maxDomId, id);
         }
         state.branchTriedChatId = chatId;
@@ -2062,8 +2172,9 @@ function ensureBranchData() {
     }
 
     let maxDomId = 0;
+    refreshVirtualIds();
     for (const el of getMessageBlocks()) {
-        const id = Number(el.getAttribute('data-virtual-list-item-key'));
+        const id = Number(elementMessageId(el));
         if (Number.isFinite(id)) maxDomId = Math.max(maxDomId, id);
     }
 
@@ -3000,6 +3111,7 @@ function clearMessageNav() {
 // 换会话时清空已发现的清单：key 只在本会话内有意义，留着会把上一个会话的消息混进来
 function resetDiscovery() {
     identity = createIdentity();
+    virtualIds = new Map();
     resetBranch();
     state.items = [];
     state.itemsByKey = new Map();
@@ -3192,6 +3304,7 @@ export function teardownMessageNav() {
     state.signature = '';
     state.topInset = 0;
     identity = createIdentity();
+    virtualIds = new Map();
     state.dismissed = false;
     state.shown = false;
     state.position = null;

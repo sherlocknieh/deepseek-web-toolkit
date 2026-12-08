@@ -7,7 +7,7 @@
 
 ## 数据与身份
 - `src/api.js` 的 `fetchHistoryMessages` 读取 `GET /api/v0/chat/history_messages?chat_session_id=<id>`；`chat_messages` 用 `message_id` / `parent_id` 连树，`chat_session.current_message_id` 是服务端当前末端。
-- **`data-virtual-list-item-key` 的值就是消息 id**，树的节点、当前路径、跳转、展开、分支切换全部用这个 id 对齐，不按正文猜。
+- **DOM 里的消息 id 按映射取**：`data-virtual-list-item-key` 对回答行是 message_id，用户消息行可能是负数客户端 key；导航先用 `refreshVirtualIds` 经 `unsafeWindow` 读 React props 的 `messageId`，读不到时按「提问行紧跟的回答行」反推（回答的 `parent_id` 就是提问 id），树的节点、当前路径、跳转、展开、分支切换全部按映射后的 id 对齐，不直接比属性值。
 - `buildBranchModel` 生成 `nodes` / `roots` / `selected` / `selectedRoot` / `path` / `pathSet` / `rows` / `laneCount` / `hasTree` / `hasBranch`；`hasTree` 只要求树里有消息，线性会话也为真，用来决定是否切到节点视图；`hasBranch` 只在多个根或任一节点有多个孩子时为真，单线会话为假，顶栏树开关据此隐藏；节点顺序按 `inserted_at`，再按消息 id（和原生版本切换的左右顺序一致）。
 - 本地切换分支不会更新服务端 `current_message_id`：切换后用原始 DOM 的 `[data-virtual-list-item-key]` 回溯实际选中的后续路径（不能按可见矩形过滤，虚拟列表可能还没量尺寸），写回本地 `selected`；重新拉树时旧选择优先保留，只有服务端路径是在本地路径之后继续追加（发了新消息）才采用服务端路径。
 
@@ -46,10 +46,11 @@
 ## 刷新与兜底
 - 首屏等树：每个会话第一次拉树期间先不显示 DOM 兜底导航（`beginBranchWait` / `endBranchWait`，上限 1.5s），拿到树后一次性画出完整轨道，避免「先出现几颗提问点、再整体换成完整分支图」的两段式；超时、接口失败或空会话再放行兜底。已有树时的补拉不遮挡导航。
 - 切会话时整份树重置；同一会话内，DOM 出现比树里更大的消息 id（新消息 / 重新生成）时隔一会儿补拉，最多重试 5 次。
+- 点还没挂载的节点时按它在本轮消息表里的顺序估算滚动位置，轮询最多 1.2s 等虚拟列表把行挂上再精确对齐；用户自己滚动就停手。页面客户端没加载到的消息（例如别的设备刚发的）不会出现在 DOM，只能停在估算位置。
 - 接口失败或空会话（没有消息树）时静默退回纯 DOM 导航，并记录已试过的进度，避免每轮刷新重复请求。
 - 没有记录的选择就停在当前节点，不猜兄弟分支。
 
 ## 维护要点
-- 选择器只依赖 `data-virtual-list-item-key`、`history_messages` 的字段和原生切换器的 `n / m` 文本结构，不依赖混淆 class。
+- 选择器只依赖 `data-virtual-list-item-key`、`history_messages` 的字段和原生切换器的 `n / m` 文本结构，不依赖混淆 class；用户消息行的负数虚拟 key 先经 React props 的 `messageId` 映射，读不到时按回答行的 `parent_id` 反推，两者都失败才退回按属性值匹配。
 - 车道分块、路径高亮、连线对齐三条硬约束见 [关键不变量](../README-dev.md#关键不变量)。
 - 关键函数：`buildBranchModel` / `buildBranchRows` / `buildBranchView` / `isBranchNodeVisible` / `branchLinesMarkup` / `renderBranchRows` / `renderBranchRail` / `renderBranchTree` / `renderTree` / `fillBranchCell` / `toggleBranchExpanded` / `switchToBranch` / `scrollBranchRoot` / `ensureNodeRow` / `syncSelectionFromDom` / `syncPathLines` / `selectedPathSet` / `displayActiveKey` / `beginBranchWait` / `endBranchWait`。

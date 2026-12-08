@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.08.0154
+// @version      2026.12.08.2319
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -2460,6 +2460,53 @@
 		const host = location.hostname;
 		return SITE_ADAPTERS.find((adapter) => adapter.hosts.some((h) => host === h || host.endsWith("." + h))) || null;
 	}
+	var VIRTUAL_KEY_PREFIX = "k:data-virtual-list-item-key:";
+	var virtualIds = new Map();
+	function refreshVirtualIds() {
+		virtualIds = new Map();
+		if (!ADAPTER || !ADAPTER.branchHistory) return;
+		const rows = dropNested(Array.from(document.querySelectorAll(ADAPTER.selector)));
+		if (!rows.filter((el) => (el.getAttribute("data-virtual-list-item-key") || "")[0] === "-").length) return;
+		const doc = getPageWindow()?.document;
+		if (doc) try {
+			for (const el of doc.querySelectorAll("[data-virtual-list-item-key]")) {
+				const value = el.getAttribute("data-virtual-list-item-key");
+				if (!value || value[0] !== "-") continue;
+				const id = fiberMessageId(el);
+				if (id) virtualIds.set(value, id);
+			}
+		} catch (e) {}
+		const model = state.branch;
+		if (!model) return;
+		for (let index = 0; index < rows.length - 1; index += 1) {
+			const el = rows[index];
+			const value = el.getAttribute("data-virtual-list-item-key") || "";
+			if (value[0] !== "-" || virtualIds.has(value)) continue;
+			if (!ADAPTER.role || ADAPTER.role(el) !== "USER") continue;
+			const answerId = rows[index + 1].getAttribute("data-virtual-list-item-key");
+			const answer = answerId && model.nodes.get(answerId);
+			const parent = answer && answer.parentId != null ? model.nodes.get(answer.parentId) : null;
+			if (answer && answer.role === "ASSISTANT" && parent && parent.role === "USER") virtualIds.set(value, parent.id);
+		}
+	}
+	function fiberMessageId(el) {
+		try {
+			for (const prop of Object.keys(el)) {
+				if (!/^__react(Fiber|InternalInstance)\$/.test(prop)) continue;
+				let fiber = el[prop];
+				for (let depth = 0; fiber && depth < 10; depth += 1, fiber = fiber.return) {
+					const props = fiber.memoizedProps;
+					if (!props || typeof props !== "object") continue;
+					if (props.messageId != null && props.messageId !== "") return String(props.messageId);
+					if (props.value && props.value.messageId != null) return String(props.value.messageId);
+				}
+			}
+		} catch (e) {}
+		return null;
+	}
+	function branchIdOfKey(key) {
+		return key && key.startsWith(VIRTUAL_KEY_PREFIX) ? key.slice(29) : null;
+	}
 	var state = {
 		scroller: null,
 		topInset: 0,
@@ -2574,11 +2621,23 @@
 	function attrKey(el) {
 		for (const attr of KEY_ATTRS) {
 			const value = el.getAttribute(attr);
-			if (value) return "k:" + attr + ":" + value;
+			if (!value) continue;
+			const id = attr === "data-virtual-list-item-key" ? virtualIds.get(value) : null;
+			return "k:" + attr + ":" + (id || value);
 		}
 		return null;
 	}
+	function elementMessageId(el) {
+		return branchIdOfKey(attrKey(el));
+	}
+	function findBlockById(id) {
+		if (id == null) return null;
+		refreshVirtualIds();
+		const target = String(id);
+		return getMessageBlocks().find((el) => elementMessageId(el) === target) || null;
+	}
 	function readPass() {
+		refreshVirtualIds();
 		return getMessageBlocks().map((el, index) => {
 			const role = detectRole(el, index);
 			const text = readText(el);
@@ -2698,6 +2757,7 @@
 	}
 	function findBlock(item) {
 		if (item.el && item.el.isConnected) return item.el;
+		refreshVirtualIds();
 		const block = item.key ? getMessageBlocks().find((el) => (attrKey(el) || identity.byEl.get(el)) === item.key) : null;
 		if (block) item.el = block;
 		return block || null;
@@ -2747,17 +2807,33 @@
 	}
 	function jumpToUnmounted(key, activeKey, reply) {
 		const scroller = state.scroller;
+		if (!scroller) return;
 		const index = state.items.findIndex((item) => item.key === key);
-		if (!scroller || index < 0) return;
+		const model = state.branch;
+		const id = branchIdOfKey(key);
+		let ratio = null;
+		if (index >= 0) ratio = state.items.length > 1 ? index / (state.items.length - 1) : 0;
+		else if (model && id && model.orderIndex.has(id)) ratio = model.orderIndex.get(id) / Math.max(1, model.nodes.size - 1);
+		if (ratio == null) return;
 		lockActiveOnJump();
-		const max = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
-		scroller.scrollTop = state.items.length > 1 ? index / (state.items.length - 1) * max : 0;
+		const estimatedTop = () => ratio * Math.max(0, scroller.scrollHeight - scroller.clientHeight);
+		scroller.scrollTop = estimatedTop();
 		setActive(activeKey);
-		setTimeout(() => {
+		const started = Date.now();
+		const settle = () => {
+			if (state.awaitScroll) return;
 			const item = state.itemsByKey.get(key);
-			const block = item && findBlock(item);
-			if (block) jumpToKey(key, block, activeKey, reply, false);
-		}, 400);
+			const block = id && findBlockById(id) || item && findBlock(item);
+			if (block) {
+				jumpToKey(key, block, activeKey, reply, false);
+				return;
+			}
+			if (Date.now() - started > 1200) return;
+			const want = estimatedTop();
+			if (Math.abs(scroller.scrollTop - want) > 4) scroller.scrollTop = want;
+			setTimeout(settle, 100);
+		};
+		setTimeout(settle, 250);
 	}
 	function jumpToRoot() {
 		const scroller = state.scroller;
@@ -3070,7 +3146,7 @@
 		return "跳到提问（" + entry.replies.length + " 条回答）：" + text;
 	}
 	function messageKey(id) {
-		return "k:data-virtual-list-item-key:" + id;
+		return VIRTUAL_KEY_PREFIX + id;
 	}
 	function readChatId() {
 		const match = location.pathname.match(/\/(?:a\/)?chat\/s\/([^/?#]+)/);
@@ -3292,8 +3368,7 @@
 		};
 	}
 	function activeBranchId() {
-		const key = state.activeKey;
-		return key && key.startsWith("k:data-virtual-list-item-key:") ? key.slice(29) : null;
+		return branchIdOfKey(state.activeKey);
 	}
 	function selectedPathSet(model) {
 		if (state.activeKey === ROOT_KEY) return new Set();
@@ -3515,16 +3590,14 @@
 		scroller.scrollTop = 0;
 		const model = state.branch;
 		const topId = model?.path?.[0]?.id || model?.roots?.[0]?.id || null;
-		const selector = topId ? `[data-virtual-list-item-key="${topId}"]` : "[data-virtual-list-item-key]";
 		const started = Date.now();
 		while (Date.now() - started < 400) {
-			if (document.querySelector(selector)) return;
+			if (topId ? findBlockById(topId) : getMessageBlocks()[0]) return;
 			await sleep(60);
 		}
 	}
 	async function ensureNodeRow(id, timeout) {
-		const selector = `[data-virtual-list-item-key="${id}"]`;
-		let el = document.querySelector(selector);
+		let el = findBlockById(id);
 		if (el) return el;
 		const model = state.branch;
 		const scroller = state.scroller;
@@ -3536,7 +3609,7 @@
 				const desired = index / Math.max(1, model.nodes.size - 1) * max;
 				if (Math.abs(scroller.scrollTop - desired) > 4) scroller.scrollTop = desired;
 			}
-			el = document.querySelector(selector);
+			el = findBlockById(id);
 			if (el) return el;
 			await sleep(80);
 		}
@@ -3614,8 +3687,9 @@
 	}
 	function syncSelectionFromDom(model) {
 		let deepest = null;
+		refreshVirtualIds();
 		for (const el of document.querySelectorAll("[data-virtual-list-item-key]")) {
-			const id = el.getAttribute("data-virtual-list-item-key");
+			const id = elementMessageId(el);
 			const node = id ? model.nodes.get(id) : null;
 			if (node && (!deepest || node.depth > deepest.depth)) deepest = node;
 		}
@@ -3723,8 +3797,9 @@
 			if (state.branchLoading === chatId) state.branchLoading = null;
 			endBranchWait(chatId);
 			let maxDomId = 0;
+			refreshVirtualIds();
 			for (const el of getMessageBlocks()) {
-				const id = Number(el.getAttribute("data-virtual-list-item-key"));
+				const id = Number(elementMessageId(el));
 				if (Number.isFinite(id)) maxDomId = Math.max(maxDomId, id);
 			}
 			state.branchTriedChatId = chatId;
@@ -3755,8 +3830,9 @@
 			return;
 		}
 		let maxDomId = 0;
+		refreshVirtualIds();
 		for (const el of getMessageBlocks()) {
-			const id = Number(el.getAttribute("data-virtual-list-item-key"));
+			const id = Number(elementMessageId(el));
 			if (Number.isFinite(id)) maxDomId = Math.max(maxDomId, id);
 		}
 		if (!state.branch) {
@@ -4470,6 +4546,7 @@
 	}
 	function resetDiscovery() {
 		identity = createIdentity();
+		virtualIds = new Map();
 		resetBranch();
 		state.items = [];
 		state.itemsByKey = new Map();
@@ -4619,6 +4696,7 @@
 		state.signature = "";
 		state.topInset = 0;
 		identity = createIdentity();
+		virtualIds = new Map();
 		state.dismissed = false;
 		state.shown = false;
 		state.position = null;
