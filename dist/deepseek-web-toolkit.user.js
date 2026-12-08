@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.0033
+// @version      2026.12.09.0044
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -554,14 +554,9 @@
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
-            /* 收起态轨道是纯拖动把手：触摸手势全留给脚本，避免页面滚动先触发 pointercancel */
+            /* 轨道手势全留给脚本：收起态竖滑转发给对话正文、长按/横滑移动面板，
+               展开态直接移动；不让浏览器原生滚动先抢走手势 */
             touch-action: none;
-        }
-
-        /* 展开后竖滑要先能滚节点列表：浏览器接管纵向手势，长按进入移动模式后
-           再由脚本的 touchmove 阻止默认滚动（见 message-nav.js armNavDrag） */
-        .dscf-msgnav.is-open .dscf-msgnav-track {
-            touch-action: pan-y;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
@@ -2355,7 +2350,9 @@
 	var FLASH_MS = 600;
 	var NAV_EDGE = 16;
 	var NAV_LONG_PRESS_MS = 500;
-	var NAV_LONG_PRESS_CANCEL = 5;
+	var NAV_GESTURE_SLOP = 5;
+	var NAV_SCROLL_DECAY = .95;
+	var NAV_SCROLL_MIN = .02;
 	var MIN_ENTRIES = 1;
 	var BRANCH_WAIT_MS = 1500;
 	var KEY_ATTRS = [
@@ -2546,6 +2543,7 @@
 		shown: false,
 		position: null,
 		drag: null,
+		scrollFrame: null,
 		flyTimer: null,
 		card: null,
 		bar: null,
@@ -2897,6 +2895,7 @@
 		state.awaitScroll = false;
 	}
 	function markScrollIntent(event) {
+		stopNavScrollMomentum();
 		if (!state.jumpLocked) return;
 		if (event && event.type === "keydown") {
 			const target = event.target;
@@ -4467,17 +4466,66 @@
 			state.root?.classList.remove("is-flying", "is-rail-drag");
 		}, 320);
 	}
-	function blockNavTouchScroll(event) {
-		if (state.drag?.armed) event.preventDefault();
+	function stopNavScrollMomentum() {
+		if (state.scrollFrame !== null) cancelAnimationFrame(state.scrollFrame);
+		state.scrollFrame = null;
 	}
-	function cancelNavLongPressOnScroll() {
-		if (state.drag && !state.drag.armed) cancelPendingNavDrag();
+	function startNavScrollMomentum(velocity) {
+		stopNavScrollMomentum();
+		if (!state.scroller || Math.abs(velocity) < .05) return;
+		let speed = velocity;
+		let last = performance.now();
+		const step = (now) => {
+			if (!state.scroller) {
+				state.scrollFrame = null;
+				return;
+			}
+			const dt = Math.min(32, now - last);
+			last = now;
+			state.scroller.scrollTop -= speed * dt;
+			speed *= Math.pow(NAV_SCROLL_DECAY, dt / 16.67);
+			state.scrollFrame = Math.abs(speed) >= NAV_SCROLL_MIN ? requestAnimationFrame(step) : null;
+		};
+		state.scrollFrame = requestAnimationFrame(step);
+	}
+	function startNavScroll(event) {
+		const drag = state.drag;
+		if (!drag || drag.mode !== "pending") return;
+		if (!state.scroller) {
+			cancelPendingNavDrag();
+			return;
+		}
+		clearTimeout(drag.timer);
+		drag.timer = null;
+		drag.mode = "scroll";
+		if (drag.scrollEl !== state.scroller) {
+			drag.scrollEl = state.scroller;
+			drag.scrollStartTop = drag.scrollEl.scrollTop;
+			drag.scrollStartY = event.clientY;
+		}
+		drag.lastY = event.clientY;
+		drag.lastTime = performance.now();
+		drag.velocity = 0;
+		if (state.jumpLocked) state.awaitScroll = true;
+		drag.captureEl?.setPointerCapture?.(drag.pointerId);
+		applyNavScroll(event);
+	}
+	function applyNavScroll(event) {
+		const drag = state.drag;
+		if (!drag || drag.mode !== "scroll" || !drag.scrollEl) return;
+		const now = performance.now();
+		drag.scrollEl.scrollTop = drag.scrollStartTop - (event.clientY - drag.scrollStartY);
+		const dt = now - drag.lastTime;
+		if (dt > 0 && dt < 100) drag.velocity = (event.clientY - drag.lastY) / dt;
+		drag.lastY = event.clientY;
+		drag.lastTime = now;
 	}
 	function armNavDrag() {
 		const drag = state.drag;
-		if (!drag || drag.armed || !state.root || !state.card) return;
+		if (!drag || drag.mode !== "pending" || !state.root || !state.card) return;
+		clearTimeout(drag.timer);
 		drag.timer = null;
-		drag.armed = true;
+		drag.mode = "move";
 		clearTimeout(state.flyTimer);
 		state.flyTimer = null;
 		state.root.classList.remove("is-flying");
@@ -4491,7 +4539,7 @@
 	}
 	function cancelPendingNavDrag() {
 		const drag = state.drag;
-		if (!drag || drag.armed) return;
+		if (!drag || drag.mode !== "pending") return;
 		clearTimeout(drag.timer);
 		drag.timer = null;
 		state.drag = null;
@@ -4500,21 +4548,15 @@
 	function startNavDrag(event) {
 		if (event.button !== 0 || state.drag || !state.root || !state.card) return;
 		if (event.target.closest?.("button")) return;
+		stopNavScrollMomentum();
 		const fromTrack = event.currentTarget === state.track;
 		const railDrag = fromTrack && !state.root.classList.contains("is-open");
-		const waitLongPress = fromTrack && !railDrag;
 		state.root.classList.toggle("is-rail-drag", railDrag);
 		hidePreview();
 		const side = state.position?.side === "left" ? "left" : "right";
 		const card = state.card.getBoundingClientRect();
-		if (!waitLongPress) {
-			clearTimeout(state.flyTimer);
-			state.flyTimer = null;
-			state.root.classList.remove("is-flying");
-			positionNavCard(side, card.left, card.top);
-		}
 		const captureEl = event.currentTarget instanceof Element ? event.currentTarget : state.card;
-		state.drag = {
+		if (railDrag) state.drag = {
 			pointerId: event.pointerId,
 			side,
 			fromTrack,
@@ -4525,15 +4567,38 @@
 			offsetY: event.clientY - card.top,
 			cardLeft: card.left,
 			cardTop: card.top,
-			armed: !waitLongPress,
+			mode: "pending",
 			moved: false,
-			timer: null
+			timer: setTimeout(armNavDrag, NAV_LONG_PRESS_MS),
+			scrollEl: state.scroller,
+			scrollStartTop: state.scroller?.scrollTop || 0,
+			scrollStartY: event.clientY,
+			lastY: event.clientY,
+			lastTime: performance.now(),
+			velocity: 0
 		};
-		if (waitLongPress) {
-			state.drag.timer = setTimeout(armNavDrag, NAV_LONG_PRESS_MS);
-			window.addEventListener("touchmove", blockNavTouchScroll, { passive: false });
-			state.body?.addEventListener("scroll", cancelNavLongPressOnScroll, { passive: true });
-		} else state.root.classList.add(fromTrack ? "is-track-dragging" : "is-dragging");
+		else {
+			clearTimeout(state.flyTimer);
+			state.flyTimer = null;
+			state.root.classList.remove("is-flying");
+			positionNavCard(side, card.left, card.top);
+			state.drag = {
+				pointerId: event.pointerId,
+				side,
+				fromTrack,
+				captureEl,
+				startX: event.clientX,
+				startY: event.clientY,
+				offsetX: event.clientX - card.left,
+				offsetY: event.clientY - card.top,
+				cardLeft: card.left,
+				cardTop: card.top,
+				mode: "move",
+				moved: false,
+				timer: null
+			};
+			state.root.classList.add(fromTrack ? "is-track-dragging" : "is-dragging");
+		}
 		window.addEventListener("pointermove", moveNavDrag);
 		window.addEventListener("pointerup", endNavDrag);
 		window.addEventListener("pointercancel", endNavDrag);
@@ -4541,9 +4606,18 @@
 	function moveNavDrag(event) {
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId || !state.root) return;
-		if (!drag.armed) {
-			if (Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < NAV_LONG_PRESS_CANCEL) return;
-			cancelPendingNavDrag();
+		if (drag.mode === "pending") {
+			const dx = event.clientX - drag.startX;
+			const dy = event.clientY - drag.startY;
+			if (Math.hypot(dx, dy) < NAV_GESTURE_SLOP) return;
+			if (Math.abs(dy) >= Math.abs(dx) * .6) {
+				startNavScroll(event);
+				return;
+			}
+			armNavDrag();
+		}
+		if (drag.mode === "scroll") {
+			applyNavScroll(event);
 			return;
 		}
 		const cardLeft = clampNavDragLeft(event.clientX - drag.offsetX);
@@ -4569,11 +4643,24 @@
 	function endNavDrag(event) {
 		const drag = state.drag;
 		if (!drag || event.pointerId !== drag.pointerId) return;
+		const mode = drag.mode;
 		state.drag = null;
 		clearTimeout(drag.timer);
 		state.root?.classList.remove("is-dragging", "is-track-dragging");
 		if (drag.captureEl?.hasPointerCapture?.(drag.pointerId)) drag.captureEl.releasePointerCapture(drag.pointerId);
 		stopNavDragListeners();
+		if (mode === "pending") {
+			state.root?.classList.remove("is-rail-drag");
+			return;
+		}
+		if (mode === "scroll") {
+			state.root?.classList.remove("is-rail-drag");
+			if (event.type !== "pointercancel") {
+				swallowNextClick();
+				startNavScrollMomentum(performance.now() - drag.lastTime > 80 ? 0 : drag.velocity);
+			}
+			return;
+		}
 		if (!drag.moved || !state.root || !state.card) {
 			state.root?.classList.remove("is-rail-drag");
 			return;
@@ -4586,8 +4673,6 @@
 		window.removeEventListener("pointermove", moveNavDrag);
 		window.removeEventListener("pointerup", endNavDrag);
 		window.removeEventListener("pointercancel", endNavDrag);
-		window.removeEventListener("touchmove", blockNavTouchScroll);
-		state.body?.removeEventListener("scroll", cancelNavLongPressOnScroll);
 	}
 	function clearMessageNav() {
 		detachScroller();
@@ -4643,6 +4728,7 @@
 		});
 	}
 	function detachScroller() {
+		stopNavScrollMomentum();
 		if (state.scroller && state.onScroll) state.scroller.removeEventListener("scroll", state.onScroll);
 		if (state.scroller && state.onIntent) [
 			"wheel",

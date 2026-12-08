@@ -469,14 +469,9 @@ export function addCSSClass() {
             box-sizing: border-box;
             pointer-events: auto;
             cursor: grab;
-            /* 收起态轨道是纯拖动把手：触摸手势全留给脚本，避免页面滚动先触发 pointercancel */
+            /* 轨道手势全留给脚本：收起态竖滑转发给对话正文、长按/横滑移动面板，
+               展开态直接移动；不让浏览器原生滚动先抢走手势 */
             touch-action: none;
-        }
-
-        /* 展开后竖滑要先能滚节点列表：浏览器接管纵向手势，长按进入移动模式后
-           再由脚本的 touchmove 阻止默认滚动（见 message-nav.js armNavDrag） */
-        .dscf-msgnav.is-open .dscf-msgnav-track {
-            touch-action: pan-y;
         }
 
         .dscf-msgnav.is-track-dragging .dscf-msgnav-track {
