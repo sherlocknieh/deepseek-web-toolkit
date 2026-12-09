@@ -252,7 +252,7 @@ export function addCSSClass() {
         .dscf-msgnav-preview {
             position: absolute;
             top: 0;
-            right: calc(100% + 8px);
+            right: 100%;
             max-width: min(240px, calc(100vw - 64px));
             padding: 7px 10px;
             border: 1px solid var(--dscf-nav-divider);
@@ -282,7 +282,7 @@ export function addCSSClass() {
 
         .dscf-msgnav.is-left .dscf-msgnav-preview {
             right: auto;
-            left: calc(100% + 8px);
+            left: 100%;
         }
 
         /* [导航顶栏/拖动条]: 展开后压在列表顶部，左端拖动把手、右端隐藏按钮；
