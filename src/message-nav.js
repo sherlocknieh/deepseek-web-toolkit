@@ -358,8 +358,9 @@ function readText(el) {
     const source = ADAPTER && ADAPTER.content ? ADAPTER.content(el) : el;
     const clone = source.cloneNode(true);
     // 读屏专用文案（Gemini 复述的提问、ChatGPT/Grok 的「你说」）会和正文重复，一并剔除；
-    // 思考区也算回答块里的前置内容，预览只取正式回答，不把思考过程当正文
-    clone.querySelectorAll('button, svg, [aria-hidden="true"], nav, form, .sr-only, .cdk-visually-hidden, .ds-think-content').forEach(node => node.remove());
+    // 不能按 [aria-hidden="true"] 整片删：Gemini 的可见提问行自己就带这个属性，
+    // 删掉只剩「（无正文）」。思考区也算回答块里的前置内容，预览只取正式回答
+    clone.querySelectorAll('button, svg, nav, form, .sr-only, .cdk-visually-hidden, .ds-think-content').forEach(node => node.remove());
     return (clone.textContent || '').replace(/\s+/g, ' ').trim();
 }
 
@@ -925,15 +926,15 @@ function ensureDom() {
 
     const grip = document.createElement('span');
     grip.className = 'dscf-msgnav-grip';
-    grip.innerHTML = GRIP_ICON;
+    setIcon(grip, GRIP_SHAPES);
 
     // [导航顶栏按钮]: 树开关跟贴边列走，隐藏按钮固定在另一侧；
     // 隐藏只躲本页的导航（刷新后恢复），不写存储
     const tools = document.createElement('div');
     tools.className = 'dscf-msgnav-tools';
-    const treeBtn = createBarButton('dscf-msgnav-tool dscf-msgnav-treebtn', TREE_ICON, '展开节点树', toggleTree);
+    const treeBtn = createBarButton('dscf-msgnav-tool dscf-msgnav-treebtn', TREE_SHAPES, '展开节点树', toggleTree);
     tools.append(
-        createBarButton('dscf-msgnav-hidebtn', EYE_OFF_ICON, '临时隐藏（刷新后恢复）', () => {
+        createBarButton('dscf-msgnav-hidebtn', EYE_OFF_SHAPES, '临时隐藏（刷新后恢复）', () => {
             state.dismissed = true;
             syncVisibility();
         })
@@ -1150,76 +1151,130 @@ function navPointInside(x, y) {
     return x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
 }
 
+// 图标与分支连线全部用 createElementNS 构建：Gemini 启用 Trusted Types，
+// innerHTML、DOMParser 都会被拒（见 docs/features/message-nav.md「站点适配」）。
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+function svgPath(d, attrs = {}) {
+    return ['path', {
+        d,
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.4',
+        ...attrs
+    }];
+}
+
+function svgCircle(cx, cy, r, attrs = {}) {
+    return ['circle', {
+        cx,
+        cy,
+        r,
+        fill: 'none',
+        stroke: 'currentColor',
+        'stroke-width': '1.4',
+        ...attrs
+    }];
+}
+
+function svgShape([tag, attrs]) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+    return node;
+}
+
+function svgIcon(shapes) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 16 16');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.append(...shapes.map(svgShape));
+    return svg;
+}
+
+function setIcon(el, shapes) {
+    el.replaceChildren(svgIcon(shapes));
+}
+
 // [折叠标记]：提问行行首的箭头，收起时向右、展开后向下；不依赖图标字体
-const CARET_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M6.2 3.6 10.6 8l-4.4 4.4" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>'
-    + '</svg>';
+const CARET_SHAPES = [
+    svgPath('M6.2 3.6 10.6 8l-4.4 4.4', {
+        'stroke-width': '1.6',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+    })
+];
 
 // [问/答图标]：提问是圆圈问号，回答是带尾巴的气泡；轮廓一圆一方，不依赖图标字体
-const QUESTION_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
-    + '<path d="M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2" fill="none"'
-    + ' stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/>'
-    + '<circle cx="8" cy="11.1" r=".75" fill="currentColor"/>'
-    + '</svg>';
+const QUESTION_SHAPES = [
+    svgCircle(8, 8, 6.2),
+    svgPath('M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2', {
+        'stroke-width': '1.3',
+        'stroke-linecap': 'round'
+    }),
+    svgCircle(8, 11.1, 0.75, { fill: 'currentColor', stroke: 'none' })
+];
 
-const ANSWER_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M4 3.2h8a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-2.2 2.2H7.2'
-    + 'L4.4 14v-2.4H4a2.2 2.2 0 0 1-2.2-2.2v-4A2.2 2.2 0 0 1 4 3.2Z" fill="none"'
-    + ' stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>'
-    + '<path d="M5 7.6h6" fill="none" stroke="currentColor" stroke-width="1.3"'
-    + ' stroke-linecap="round"/>'
-    + '</svg>';
+const ANSWER_SHAPES = [
+    svgPath('M4 3.2h8a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-2.2 2.2H7.2'
+        + 'L4.4 14v-2.4H4a2.2 2.2 0 0 1-2.2-2.2v-4A2.2 2.2 0 0 1 4 3.2Z', {
+        'stroke-width': '1.3',
+        'stroke-linejoin': 'round'
+    }),
+    svgPath('M5 7.6h6', { 'stroke-width': '1.3', 'stroke-linecap': 'round' })
+];
 
 // [节点树开关]：一条主干向右分叉成两个圆点，提示这一列是完整分支树
-const TREE_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.4" stroke-linecap="round"/>'
-    + '<circle cx="11" cy="6.2" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/>'
-    + '<circle cx="11" cy="11.2" r="1.7" fill="none" stroke="currentColor" stroke-width="1.3"/>'
-    + '</svg>';
+const TREE_SHAPES = [
+    svgPath('M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2', { 'stroke-linecap': 'round' }),
+    svgCircle(11, 6.2, 1.7, { 'stroke-width': '1.3' }),
+    svgCircle(11, 11.2, 1.7, { 'stroke-width': '1.3' })
+];
 
 // [导航顶栏] 隐藏：眼睛加斜杠，表示把导航收起来
-const EYE_OFF_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M1.6 8C3.1 5.2 5.3 3.6 8 3.6s4.9 1.6 6.4 4.4C12.9 10.8 10.7 12.4 8 12.4'
-    + 'S3.1 10.8 1.6 8Z" fill="none" stroke="currentColor" stroke-width="1.3"'
-    + ' stroke-linejoin="round"/>'
-    + '<circle cx="8" cy="8" r="1.9" fill="none" stroke="currentColor" stroke-width="1.3"/>'
-    + '<path d="M3.2 12.8 12.8 3.2" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.4" stroke-linecap="round"/>'
-    + '</svg>';
+const EYE_OFF_SHAPES = [
+    svgPath('M1.6 8C3.1 5.2 5.3 3.6 8 3.6s4.9 1.6 6.4 4.4C12.9 10.8 10.7 12.4 8 12.4'
+        + 'S3.1 10.8 1.6 8Z', { 'stroke-width': '1.3', 'stroke-linejoin': 'round' }),
+    svgCircle(8, 8, 1.9, { 'stroke-width': '1.3' }),
+    svgPath('M3.2 12.8 12.8 3.2', { 'stroke-linecap': 'round' })
+];
 
 // 顶栏把手：两列三点，提示这一条可以拖
-const GRIP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<g fill="currentColor">'
-    + '<circle cx="6" cy="4.5" r="1"/><circle cx="10" cy="4.5" r="1"/>'
-    + '<circle cx="6" cy="8" r="1"/><circle cx="10" cy="8" r="1"/>'
-    + '<circle cx="6" cy="11.5" r="1"/><circle cx="10" cy="11.5" r="1"/>'
-    + '</g>'
-    + '</svg>';
+const GRIP_SHAPES = [
+    svgCircle(6, 4.5, 1, { fill: 'currentColor', stroke: 'none' }),
+    svgCircle(10, 4.5, 1, { fill: 'currentColor', stroke: 'none' }),
+    svgCircle(6, 8, 1, { fill: 'currentColor', stroke: 'none' }),
+    svgCircle(10, 8, 1, { fill: 'currentColor', stroke: 'none' }),
+    svgCircle(6, 11.5, 1, { fill: 'currentColor', stroke: 'none' }),
+    svgCircle(10, 11.5, 1, { fill: 'currentColor', stroke: 'none' })
+];
 
 // [根节点 / 分支图根行] 回到顶部：一条顶端横线 + 向上箭头，轨道根节点和预览列跳顶按钮共用
-const TO_TOP_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<path d="M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>'
-    + '</svg>';
+const TO_TOP_SHAPES = [
+    svgPath('M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7', {
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+    })
+];
 
 // 轨道根节点：带外圈的回到顶部图标，与圆圈问号同轮廓
-const ROOT_ICON = '<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">'
-    + '<circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.4"/>'
-    + '<path d="M5 4.6h6M8 11.8V6.4M5.9 8.5 8 6.4l2.1 2.1" fill="none" stroke="currentColor"'
-    + ' stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/>'
-    + '</svg>';
+const ROOT_SHAPES = [
+    svgCircle(8, 8, 6.2),
+    svgPath('M5 4.6h6M8 11.8V6.4M5.9 8.5 8 6.4l2.1 2.1', {
+        'stroke-width': '1.3',
+        'stroke-linecap': 'round',
+        'stroke-linejoin': 'round'
+    })
+];
 
 // 顶栏图标按钮：图标与点击行为不同，统一样式由 .dscf-msgnav-tools button 提供
-function createBarButton(className, icon, label, onClick) {
+function createBarButton(className, iconShapes, label, onClick) {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = className;
     button.title = label;
     button.setAttribute('aria-label', label);
-    button.innerHTML = icon;
+    setIcon(button, iconShapes);
     button.addEventListener('click', onClick);
     return button;
 }
@@ -1641,12 +1696,31 @@ function syncPathLines(highlight, activeId) {
 // 一行里的分叉线：每个节点只从上边界竖直落到自己的圆点；需要分叉时在行底
 // 横向拉到各可见孩子的车道，再让下一行从顶部竖直接上。
 // 横向线都在父行底部，不会穿过同一行其他兄弟的圆点
-function branchLinesMarkup(nodes, model, height, view, highlight, activeId, width, xAt) {
+function branchLine(className, attrs) {
+    const line = document.createElementNS(SVG_NS, 'line');
+    line.setAttribute('class', className);
+    for (const [name, value] of Object.entries(attrs)) line.setAttribute(name, value);
+    return line;
+}
+
+function branchLinesSvg(width, height, lines) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'dscf-msgnav-branchlines');
+    svg.setAttribute('width', width);
+    svg.setAttribute('height', height);
+    svg.setAttribute('viewBox', `0 0 ${width} ${height}`);
+    svg.setAttribute('aria-hidden', 'true');
+    svg.setAttribute('focusable', 'false');
+    svg.append(...lines);
+    return svg;
+}
+
+function branchLinesView(nodes, model, height, view, highlight, activeId, width, xAt) {
     // 圆点在行里的垂直中心（样式里 top:50%），线段端点必须落在同一个位置，
     // 否则没有孩子的末节点会被竖线穿过后在圆点下方露出一小截
     const dotY = height / 2;
     const x = xAt || (lane => lane * BRANCH_LANE + BRANCH_EDGE);
-    const parts = [];
+    const lines = [];
 
     for (const node of nodes) {
         const lane = view.laneOf.get(node.id);
@@ -1656,8 +1730,13 @@ function branchLinesMarkup(nodes, model, height, view, highlight, activeId, widt
         const lineClass = onPath ? 'dscf-branch-line is-path' : 'dscf-branch-line';
 
         // 从上一行底部接进来的竖线；没有孩子时线就停在图标上沿，不再往下伸
-        parts.push(`<line class="${lineClass}" data-path-in="${node.id}"`
-            + ` x1="${cx}" y1="0" x2="${cx}" y2="${dotY - BRANCH_ICON_GAP}"/>`);
+        lines.push(branchLine(lineClass, {
+            'data-path-in': node.id,
+            x1: cx,
+            y1: 0,
+            x2: cx,
+            y2: dotY - BRANCH_ICON_GAP
+        }));
         if (!children.length) continue;
 
         // 图标下方先走到行底，再在行底分到各孩子的车道；选中节点是路径终点，
@@ -1665,8 +1744,13 @@ function branchLinesMarkup(nodes, model, height, view, highlight, activeId, widt
         const downClass = onPath && node.id !== activeId
             ? 'dscf-branch-line is-path'
             : 'dscf-branch-line';
-        parts.push(`<line class="${downClass}" data-path-down="${node.id}"`
-            + ` x1="${cx}" y1="${dotY + BRANCH_ICON_GAP}" x2="${cx}" y2="${height}"/>`);
+        lines.push(branchLine(downClass, {
+            'data-path-down': node.id,
+            x1: cx,
+            y1: dotY + BRANCH_ICON_GAP,
+            x2: cx,
+            y2: height
+        }));
 
         // 横向线拆成相邻但不重叠的短段：从父车道逐段接到每个孩子车道，
         // 避免多个兄弟从同一个起点重复画线，叠加出更深的颜色或更粗的线
@@ -1682,20 +1766,25 @@ function branchLinesMarkup(nodes, model, height, view, highlight, activeId, widt
             const segClass = pathLane != null && childLane <= pathLane
                 ? 'dscf-branch-line is-path'
                 : 'dscf-branch-line';
-            parts.push(`<line class="${segClass}" data-fork-owner="${node.id}"`
-                + ` data-fork-child="${child.id}" data-fork-end="${childLane}"`
-                + ` x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
+            lines.push(branchLine(segClass, {
+                'data-fork-owner': node.id,
+                'data-fork-child': child.id,
+                'data-fork-end': childLane,
+                x1: start,
+                y1: height,
+                x2: end,
+                y2: height
+            }));
             prev = childLane;
         }
     }
 
-    return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}"`
-        + ` viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
+    return branchLinesSvg(width, height, lines);
 }
 
 // 顶部虚拟根节点：一颗圆点收拢所有首条提问，向下分叉到各根车道；
 // 根节点默认动作是回到会话顶部
-function branchRootLinesMarkup(model, highlight, width, xAt, view) {
+function branchRootLinesView(model, highlight, width, xAt, view) {
     const height = BRANCH_ROW_H;
     const dotY = height / 2;
     const x = xAt || (lane => lane * BRANCH_LANE + BRANCH_EDGE);
@@ -1707,9 +1796,14 @@ function branchRootLinesMarkup(model, highlight, width, xAt, view) {
     const verticalClass = anyRootOnPath
         ? 'dscf-branch-line is-path'
         : 'dscf-branch-line';
-    const parts = [
-        `<line class="${verticalClass}" data-path-root-shared="1"`
-            + ` x1="${start}" y1="${dotY + BRANCH_ICON_GAP}" x2="${start}" y2="${height}"/>`
+    const lines = [
+        branchLine(verticalClass, {
+            'data-path-root-shared': '1',
+            x1: start,
+            y1: dotY + BRANCH_ICON_GAP,
+            x2: start,
+            y2: height
+        })
     ];
 
     // 和下面各行一致：横向拆成相邻但不重叠的短段，避免多个根从同一处起笔时叠加
@@ -1724,14 +1818,19 @@ function branchRootLinesMarkup(model, highlight, width, xAt, view) {
         const segClass = pathLane != null && lane <= pathLane
             ? 'dscf-branch-line is-path'
             : 'dscf-branch-line';
-        parts.push(`<line class="${segClass}" data-fork-owner="__root__"`
-            + ` data-fork-child="${root.id}" data-fork-end="${lane}"`
-            + ` x1="${x(prev)}" y1="${height}" x2="${end}" y2="${height}"/>`);
+        lines.push(branchLine(segClass, {
+            'data-fork-owner': '__root__',
+            'data-fork-child': root.id,
+            'data-fork-end': lane,
+            x1: x(prev),
+            y1: height,
+            x2: end,
+            y2: height
+        }));
         prev = lane;
     }
 
-    return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}"`
-        + ` viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join('')}</svg>`;
+    return branchLinesSvg(width, height, lines);
 }
 
 // 分支图的预览列（列 3）：一行一个深度，只显示当前分支上的正文。
@@ -1760,7 +1859,7 @@ function renderBranchRows() {
     topBtn.className = 'dscf-msgnav-topbtn';
     topBtn.title = '回到顶部';
     topBtn.setAttribute('aria-label', '回到顶部');
-    topBtn.innerHTML = TO_TOP_ICON;
+    setIcon(topBtn, TO_TOP_SHAPES);
     topBtn.addEventListener('click', event => {
         event.stopPropagation();
         openNav();
@@ -1839,7 +1938,7 @@ function fillBranchCell(cell, node, model, highlightSet, displayKey) {
     const caret = document.createElement('span');
     caret.className = 'dscf-msgnav-caret';
     caret.setAttribute('aria-hidden', 'true');
-    if (node.children.length) caret.innerHTML = CARET_ICON;
+    if (node.children.length) setIcon(caret, CARET_SHAPES);
 
     const text = document.createElement('span');
     text.className = 'dscf-msgnav-text';
@@ -2333,7 +2432,7 @@ function makeTrackRow(key, text, options = {}) {
         + (options.user ? ' is-user' : '')
         + (options.off ? ' is-off' : '')
         + (options.active ? ' is-active' : '');
-    dot.innerHTML = options.user ? QUESTION_ICON : ANSWER_ICON;
+    setIcon(dot, options.user ? QUESTION_SHAPES : ANSWER_SHAPES);
     dot.dataset.key = key;
     dot.dataset.preview = text || '';
     dot.title = text || '';
@@ -2357,7 +2456,7 @@ function makeRootTrackRow() {
     const dot = document.createElement('span');
     dot.className = 'dscf-msgnav-trackdot is-user is-rootdot'
         + (displayActiveKey() === ROOT_KEY ? ' is-active' : '');
-    dot.innerHTML = ROOT_ICON;
+    setIcon(dot, ROOT_SHAPES);
     dot.dataset.key = ROOT_KEY;
     dot.dataset.preview = '回到顶部';
     dot.title = '回到会话顶部';
@@ -2431,7 +2530,7 @@ function makeBranchDot(node, x, active, off) {
         + (node.role === 'USER' ? ' is-user' : '')
         + (off ? ' is-off' : '')
         + (active ? ' is-active' : '');
-    dot.innerHTML = node.role === 'USER' ? QUESTION_ICON : ANSWER_ICON;
+    setIcon(dot, node.role === 'USER' ? QUESTION_SHAPES : ANSWER_SHAPES);
     dot.dataset.key = messageKey(node.id);
     dot.dataset.messageId = node.id;
     dot.dataset.preview = node.text || '';
@@ -2468,7 +2567,7 @@ function renderBranchRail() {
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
-    rootDot.innerHTML = ROOT_ICON;
+    setIcon(rootDot, ROOT_SHAPES);
     rootDot.dataset.key = ROOT_KEY;
     rootDot.dataset.preview = '回到顶部';
     rootDot.title = '回到会话顶部';
@@ -2574,11 +2673,11 @@ function renderBranchTree() {
     rootRow.className = 'dscf-msgnav-trackrow is-branch is-rootrow is-track-first';
     rootRow.dataset.trackKey = ROOT_KEY;
     rootRow.style.height = `${BRANCH_ROW_H}px`;
-    rootRow.innerHTML = branchRootLinesMarkup(model, highlight, width, xAt, view);
+    rootRow.append(branchRootLinesView(model, highlight, width, xAt, view));
     const rootDot = document.createElement('span');
     rootDot.className = 'dscf-msgnav-trackdot is-branch is-user is-rootdot'
         + (displayKey === ROOT_KEY ? ' is-active' : ' is-off');
-    rootDot.innerHTML = ROOT_ICON;
+    setIcon(rootDot, ROOT_SHAPES);
     rootDot.dataset.key = ROOT_KEY;
     rootDot.dataset.preview = '回到顶部';
     rootDot.title = '回到会话顶部';
@@ -2598,9 +2697,9 @@ function renderBranchTree() {
         row.className = 'dscf-msgnav-trackrow is-branch';
         row.dataset.trackKey = messageKey(primary.id);
         row.style.height = `${BRANCH_ROW_H}px`;
-        row.innerHTML = branchLinesMarkup(
+        row.append(branchLinesView(
             nodes, model, BRANCH_ROW_H, view, highlight, activeId, width, xAt
-        );
+        ));
         nodes.forEach(node => {
             const key = messageKey(node.id);
             row.append(makeBranchDot(
@@ -2663,7 +2762,7 @@ function fillRootRow(row) {
     topBtn.className = 'dscf-msgnav-topbtn';
     topBtn.title = '回到顶部';
     topBtn.setAttribute('aria-label', '回到顶部');
-    topBtn.innerHTML = TO_TOP_ICON;
+    setIcon(topBtn, TO_TOP_SHAPES);
     topBtn.addEventListener('click', event => {
         event.stopPropagation();
         jumpToRoot();
@@ -2695,7 +2794,7 @@ function fillItemRow(row, entry) {
     const caret = document.createElement('span');
     caret.className = 'dscf-msgnav-caret';
     caret.setAttribute('aria-hidden', 'true');
-    if (entry.replies.length) caret.innerHTML = CARET_ICON;
+    if (entry.replies.length) setIcon(caret, CARET_SHAPES);
 
     const text = document.createElement('span');
     text.className = 'dscf-msgnav-text';

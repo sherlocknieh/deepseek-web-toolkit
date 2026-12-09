@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.2222
+// @version      2026.12.09.2250
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -2586,7 +2586,7 @@
 	var ROOT_KEY = "__branch_root__";
 	function readText(el) {
 		const clone = (ADAPTER && ADAPTER.content ? ADAPTER.content(el) : el).cloneNode(true);
-		clone.querySelectorAll("button, svg, [aria-hidden=\"true\"], nav, form, .sr-only, .cdk-visually-hidden, .ds-think-content").forEach((node) => node.remove());
+		clone.querySelectorAll("button, svg, nav, form, .sr-only, .cdk-visually-hidden, .ds-think-content").forEach((node) => node.remove());
 		return (clone.textContent || "").replace(/\s+/g, " ").trim();
 	}
 	function detectRole(el, index) {
@@ -2974,11 +2974,11 @@
 		bar.className = "dscf-msgnav-bar";
 		const grip = document.createElement("span");
 		grip.className = "dscf-msgnav-grip";
-		grip.innerHTML = GRIP_ICON;
+		setIcon(grip, GRIP_SHAPES);
 		const tools = document.createElement("div");
 		tools.className = "dscf-msgnav-tools";
-		const treeBtn = createBarButton("dscf-msgnav-tool dscf-msgnav-treebtn", TREE_ICON, "展开节点树", toggleTree);
-		tools.append(createBarButton("dscf-msgnav-hidebtn", EYE_OFF_ICON, "临时隐藏（刷新后恢复）", () => {
+		const treeBtn = createBarButton("dscf-msgnav-tool dscf-msgnav-treebtn", TREE_SHAPES, "展开节点树", toggleTree);
+		tools.append(createBarButton("dscf-msgnav-hidebtn", EYE_OFF_SHAPES, "临时隐藏（刷新后恢复）", () => {
 			state.dismissed = true;
 			syncVisibility();
 		}));
@@ -3143,21 +3143,121 @@
 		const card = state.card.getBoundingClientRect();
 		return x >= card.left && x <= card.right && y >= card.top && y <= card.bottom;
 	}
-	var CARET_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M6.2 3.6 10.6 8l-4.4 4.4\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
-	var QUESTION_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/><circle cx=\"8\" cy=\"11.1\" r=\".75\" fill=\"currentColor\"/></svg>";
-	var ANSWER_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 3.2h8a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-2.2 2.2H7.2L4.4 14v-2.4H4a2.2 2.2 0 0 1-2.2-2.2v-4A2.2 2.2 0 0 1 4 3.2Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><path d=\"M5 7.6h6\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\"/></svg>";
-	var TREE_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/><circle cx=\"11\" cy=\"6.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><circle cx=\"11\" cy=\"11.2\" r=\"1.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/></svg>";
-	var EYE_OFF_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M1.6 8C3.1 5.2 5.3 3.6 8 3.6s4.9 1.6 6.4 4.4C12.9 10.8 10.7 12.4 8 12.4S3.1 10.8 1.6 8Z\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linejoin=\"round\"/><circle cx=\"8\" cy=\"8\" r=\"1.9\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\"/><path d=\"M3.2 12.8 12.8 3.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\"/></svg>";
-	var GRIP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><g fill=\"currentColor\"><circle cx=\"6\" cy=\"4.5\" r=\"1\"/><circle cx=\"10\" cy=\"4.5\" r=\"1\"/><circle cx=\"6\" cy=\"8\" r=\"1\"/><circle cx=\"10\" cy=\"8\" r=\"1\"/><circle cx=\"6\" cy=\"11.5\" r=\"1\"/><circle cx=\"10\" cy=\"11.5\" r=\"1\"/></g></svg>";
-	var TO_TOP_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><path d=\"M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
-	var ROOT_ICON = "<svg viewBox=\"0 0 16 16\" aria-hidden=\"true\" focusable=\"false\"><circle cx=\"8\" cy=\"8\" r=\"6.2\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.4\"/><path d=\"M5 4.6h6M8 11.8V6.4M5.9 8.5 8 6.4l2.1 2.1\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.3\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/></svg>";
-	function createBarButton(className, icon, label, onClick) {
+	var SVG_NS = "http://www.w3.org/2000/svg";
+	function svgPath(d, attrs = {}) {
+		return ["path", {
+			d,
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.4",
+			...attrs
+		}];
+	}
+	function svgCircle(cx, cy, r, attrs = {}) {
+		return ["circle", {
+			cx,
+			cy,
+			r,
+			fill: "none",
+			stroke: "currentColor",
+			"stroke-width": "1.4",
+			...attrs
+		}];
+	}
+	function svgShape([tag, attrs]) {
+		const node = document.createElementNS(SVG_NS, tag);
+		for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
+		return node;
+	}
+	function svgIcon(shapes) {
+		const svg = document.createElementNS(SVG_NS, "svg");
+		svg.setAttribute("viewBox", "0 0 16 16");
+		svg.setAttribute("aria-hidden", "true");
+		svg.setAttribute("focusable", "false");
+		svg.append(...shapes.map(svgShape));
+		return svg;
+	}
+	function setIcon(el, shapes) {
+		el.replaceChildren(svgIcon(shapes));
+	}
+	var CARET_SHAPES = [svgPath("M6.2 3.6 10.6 8l-4.4 4.4", {
+		"stroke-width": "1.6",
+		"stroke-linecap": "round",
+		"stroke-linejoin": "round"
+	})];
+	var QUESTION_SHAPES = [
+		svgCircle(8, 8, 6.2),
+		svgPath("M6.1 6.2a1.9 1.9 0 1 1 2.6 1.8c-.45.2-.7.5-.7 1v.2", {
+			"stroke-width": "1.3",
+			"stroke-linecap": "round"
+		}),
+		svgCircle(8, 11.1, .75, {
+			fill: "currentColor",
+			stroke: "none"
+		})
+	];
+	var ANSWER_SHAPES = [svgPath("M4 3.2h8a2.2 2.2 0 0 1 2.2 2.2v4a2.2 2.2 0 0 1-2.2 2.2H7.2L4.4 14v-2.4H4a2.2 2.2 0 0 1-2.2-2.2v-4A2.2 2.2 0 0 1 4 3.2Z", {
+		"stroke-width": "1.3",
+		"stroke-linejoin": "round"
+	}), svgPath("M5 7.6h6", {
+		"stroke-width": "1.3",
+		"stroke-linecap": "round"
+	})];
+	var TREE_SHAPES = [
+		svgPath("M4 3.2v9.6M4 6.2h4.2M4 11.2h4.2", { "stroke-linecap": "round" }),
+		svgCircle(11, 6.2, 1.7, { "stroke-width": "1.3" }),
+		svgCircle(11, 11.2, 1.7, { "stroke-width": "1.3" })
+	];
+	var EYE_OFF_SHAPES = [
+		svgPath("M1.6 8C3.1 5.2 5.3 3.6 8 3.6s4.9 1.6 6.4 4.4C12.9 10.8 10.7 12.4 8 12.4S3.1 10.8 1.6 8Z", {
+			"stroke-width": "1.3",
+			"stroke-linejoin": "round"
+		}),
+		svgCircle(8, 8, 1.9, { "stroke-width": "1.3" }),
+		svgPath("M3.2 12.8 12.8 3.2", { "stroke-linecap": "round" })
+	];
+	var GRIP_SHAPES = [
+		svgCircle(6, 4.5, 1, {
+			fill: "currentColor",
+			stroke: "none"
+		}),
+		svgCircle(10, 4.5, 1, {
+			fill: "currentColor",
+			stroke: "none"
+		}),
+		svgCircle(6, 8, 1, {
+			fill: "currentColor",
+			stroke: "none"
+		}),
+		svgCircle(10, 8, 1, {
+			fill: "currentColor",
+			stroke: "none"
+		}),
+		svgCircle(6, 11.5, 1, {
+			fill: "currentColor",
+			stroke: "none"
+		}),
+		svgCircle(10, 11.5, 1, {
+			fill: "currentColor",
+			stroke: "none"
+		})
+	];
+	var TO_TOP_SHAPES = [svgPath("M3.5 3.6h9M8 13.2V6.2M5.3 8.9 8 6.2l2.7 2.7", {
+		"stroke-linecap": "round",
+		"stroke-linejoin": "round"
+	})];
+	var ROOT_SHAPES = [svgCircle(8, 8, 6.2), svgPath("M5 4.6h6M8 11.8V6.4M5.9 8.5 8 6.4l2.1 2.1", {
+		"stroke-width": "1.3",
+		"stroke-linecap": "round",
+		"stroke-linejoin": "round"
+	})];
+	function createBarButton(className, iconShapes, label, onClick) {
 		const button = document.createElement("button");
 		button.type = "button";
 		button.className = className;
 		button.title = label;
 		button.setAttribute("aria-label", label);
-		button.innerHTML = icon;
+		setIcon(button, iconShapes);
 		button.addEventListener("click", onClick);
 		return button;
 	}
@@ -3438,20 +3538,49 @@
 			});
 		});
 	}
-	function branchLinesMarkup(nodes, model, height, view, highlight, activeId, width, xAt) {
+	function branchLine(className, attrs) {
+		const line = document.createElementNS(SVG_NS, "line");
+		line.setAttribute("class", className);
+		for (const [name, value] of Object.entries(attrs)) line.setAttribute(name, value);
+		return line;
+	}
+	function branchLinesSvg(width, height, lines) {
+		const svg = document.createElementNS(SVG_NS, "svg");
+		svg.setAttribute("class", "dscf-msgnav-branchlines");
+		svg.setAttribute("width", width);
+		svg.setAttribute("height", height);
+		svg.setAttribute("viewBox", `0 0 ${width} ${height}`);
+		svg.setAttribute("aria-hidden", "true");
+		svg.setAttribute("focusable", "false");
+		svg.append(...lines);
+		return svg;
+	}
+	function branchLinesView(nodes, model, height, view, highlight, activeId, width, xAt) {
 		const dotY = height / 2;
 		const x = xAt || ((lane) => lane * BRANCH_LANE + BRANCH_EDGE);
-		const parts = [];
+		const lines = [];
 		for (const node of nodes) {
 			const lane = view.laneOf.get(node.id);
 			const cx = x(lane);
 			const children = view.childrenOf.get(node.id) || [];
 			const onPath = !!highlight?.has(node.id);
 			const lineClass = onPath ? "dscf-branch-line is-path" : "dscf-branch-line";
-			parts.push(`<line class="${lineClass}" data-path-in="${node.id}" x1="${cx}" y1="0" x2="${cx}" y2="${dotY - BRANCH_ICON_GAP}"/>`);
+			lines.push(branchLine(lineClass, {
+				"data-path-in": node.id,
+				x1: cx,
+				y1: 0,
+				x2: cx,
+				y2: dotY - BRANCH_ICON_GAP
+			}));
 			if (!children.length) continue;
 			const downClass = onPath && node.id !== activeId ? "dscf-branch-line is-path" : "dscf-branch-line";
-			parts.push(`<line class="${downClass}" data-path-down="${node.id}" x1="${cx}" y1="${dotY + BRANCH_ICON_GAP}" x2="${cx}" y2="${height}"/>`);
+			lines.push(branchLine(downClass, {
+				"data-path-down": node.id,
+				x1: cx,
+				y1: dotY + BRANCH_ICON_GAP,
+				x2: cx,
+				y2: height
+			}));
 			const pathChild = children.find((child) => highlight?.has(child.id));
 			const pathLane = pathChild ? view.laneOf.get(pathChild.id) : null;
 			let prev = lane;
@@ -3462,18 +3591,32 @@
 				const start = x(prev);
 				const end = x(childLane);
 				const segClass = pathLane != null && childLane <= pathLane ? "dscf-branch-line is-path" : "dscf-branch-line";
-				parts.push(`<line class="${segClass}" data-fork-owner="${node.id}" data-fork-child="${child.id}" data-fork-end="${childLane}" x1="${start}" y1="${height}" x2="${end}" y2="${height}"/>`);
+				lines.push(branchLine(segClass, {
+					"data-fork-owner": node.id,
+					"data-fork-child": child.id,
+					"data-fork-end": childLane,
+					x1: start,
+					y1: height,
+					x2: end,
+					y2: height
+				}));
 				prev = childLane;
 			}
 		}
-		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
+		return branchLinesSvg(width, height, lines);
 	}
-	function branchRootLinesMarkup(model, highlight, width, xAt, view) {
+	function branchRootLinesView(model, highlight, width, xAt, view) {
 		const height = BRANCH_ROW_H;
 		const x = xAt || ((lane) => lane * BRANCH_LANE + BRANCH_EDGE);
 		const start = x(0);
 		const roots = view.roots || [];
-		const parts = [`<line class="${roots.some((root) => highlight?.has(root.id)) ? "dscf-branch-line is-path" : "dscf-branch-line"}" data-path-root-shared="1" x1="${start}" y1="22" x2="${start}" y2="${height}"/>`];
+		const lines = [branchLine(roots.some((root) => highlight?.has(root.id)) ? "dscf-branch-line is-path" : "dscf-branch-line", {
+			"data-path-root-shared": "1",
+			x1: start,
+			y1: 22,
+			x2: start,
+			y2: height
+		})];
 		const pathRoot = roots.find((root) => highlight?.has(root.id));
 		const pathLane = pathRoot ? view.laneOf.get(pathRoot.id) : null;
 		let prev = 0;
@@ -3483,10 +3626,18 @@
 			if (lane <= prev) continue;
 			const end = x(lane);
 			const segClass = pathLane != null && lane <= pathLane ? "dscf-branch-line is-path" : "dscf-branch-line";
-			parts.push(`<line class="${segClass}" data-fork-owner="__root__" data-fork-child="${root.id}" data-fork-end="${lane}" x1="${x(prev)}" y1="${height}" x2="${end}" y2="${height}"/>`);
+			lines.push(branchLine(segClass, {
+				"data-fork-owner": "__root__",
+				"data-fork-child": root.id,
+				"data-fork-end": lane,
+				x1: x(prev),
+				y1: height,
+				x2: end,
+				y2: height
+			}));
 			prev = lane;
 		}
-		return `<svg class="dscf-msgnav-branchlines" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" aria-hidden="true" focusable="false">${parts.join("")}</svg>`;
+		return branchLinesSvg(width, height, lines);
 	}
 	function renderBranchRows() {
 		ensureDom();
@@ -3509,7 +3660,7 @@
 		topBtn.className = "dscf-msgnav-topbtn";
 		topBtn.title = "回到顶部";
 		topBtn.setAttribute("aria-label", "回到顶部");
-		topBtn.innerHTML = TO_TOP_ICON;
+		setIcon(topBtn, TO_TOP_SHAPES);
 		topBtn.addEventListener("click", (event) => {
 			event.stopPropagation();
 			openNav();
@@ -3571,7 +3722,7 @@
 		const caret = document.createElement("span");
 		caret.className = "dscf-msgnav-caret";
 		caret.setAttribute("aria-hidden", "true");
-		if (node.children.length) caret.innerHTML = CARET_ICON;
+		if (node.children.length) setIcon(caret, CARET_SHAPES);
 		const text = document.createElement("span");
 		text.className = "dscf-msgnav-text";
 		text.textContent = node.text || "（无正文）";
@@ -3954,7 +4105,7 @@
 		row.dataset.key = key;
 		const dot = document.createElement("span");
 		dot.className = "dscf-msgnav-trackdot" + (options.user ? " is-user" : "") + (options.off ? " is-off" : "") + (options.active ? " is-active" : "");
-		dot.innerHTML = options.user ? QUESTION_ICON : ANSWER_ICON;
+		setIcon(dot, options.user ? QUESTION_SHAPES : ANSWER_SHAPES);
 		dot.dataset.key = key;
 		dot.dataset.preview = text || "";
 		dot.title = text || "";
@@ -3976,7 +4127,7 @@
 		row.dataset.trackKey = ROOT_KEY;
 		const dot = document.createElement("span");
 		dot.className = "dscf-msgnav-trackdot is-user is-rootdot" + (displayActiveKey() === ROOT_KEY ? " is-active" : "");
-		dot.innerHTML = ROOT_ICON;
+		setIcon(dot, ROOT_SHAPES);
 		dot.dataset.key = ROOT_KEY;
 		dot.dataset.preview = "回到顶部";
 		dot.title = "回到会话顶部";
@@ -4035,7 +4186,7 @@
 	function makeBranchDot(node, x, active, off) {
 		const dot = document.createElement("span");
 		dot.className = "dscf-msgnav-trackdot is-branch" + (node.role === "USER" ? " is-user" : "") + (off ? " is-off" : "") + (active ? " is-active" : "");
-		dot.innerHTML = node.role === "USER" ? QUESTION_ICON : ANSWER_ICON;
+		setIcon(dot, node.role === "USER" ? QUESTION_SHAPES : ANSWER_SHAPES);
 		dot.dataset.key = messageKey(node.id);
 		dot.dataset.messageId = node.id;
 		dot.dataset.preview = node.text || "";
@@ -4068,7 +4219,7 @@
 		const displayKey = displayActiveKey();
 		const rootDot = document.createElement("span");
 		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (displayKey === ROOT_KEY ? " is-active" : " is-off");
-		rootDot.innerHTML = ROOT_ICON;
+		setIcon(rootDot, ROOT_SHAPES);
 		rootDot.dataset.key = ROOT_KEY;
 		rootDot.dataset.preview = "回到顶部";
 		rootDot.title = "回到会话顶部";
@@ -4156,10 +4307,10 @@
 		rootRow.className = "dscf-msgnav-trackrow is-branch is-rootrow is-track-first";
 		rootRow.dataset.trackKey = ROOT_KEY;
 		rootRow.style.height = `${BRANCH_ROW_H}px`;
-		rootRow.innerHTML = branchRootLinesMarkup(model, highlight, width, xAt, view);
+		rootRow.append(branchRootLinesView(model, highlight, width, xAt, view));
 		const rootDot = document.createElement("span");
 		rootDot.className = "dscf-msgnav-trackdot is-branch is-user is-rootdot" + (displayKey === ROOT_KEY ? " is-active" : " is-off");
-		rootDot.innerHTML = ROOT_ICON;
+		setIcon(rootDot, ROOT_SHAPES);
 		rootDot.dataset.key = ROOT_KEY;
 		rootDot.dataset.preview = "回到顶部";
 		rootDot.title = "回到会话顶部";
@@ -4178,7 +4329,7 @@
 			row.className = "dscf-msgnav-trackrow is-branch";
 			row.dataset.trackKey = messageKey(primary.id);
 			row.style.height = `${BRANCH_ROW_H}px`;
-			row.innerHTML = branchLinesMarkup(nodes, model, BRANCH_ROW_H, view, highlight, activeId, width, xAt);
+			row.append(branchLinesView(nodes, model, BRANCH_ROW_H, view, highlight, activeId, width, xAt));
 			nodes.forEach((node) => {
 				const key = messageKey(node.id);
 				row.append(makeBranchDot(node, xAt(view.laneOf.get(node.id)), key === displayKey, key !== displayKey));
@@ -4222,7 +4373,7 @@
 		topBtn.className = "dscf-msgnav-topbtn";
 		topBtn.title = "回到顶部";
 		topBtn.setAttribute("aria-label", "回到顶部");
-		topBtn.innerHTML = TO_TOP_ICON;
+		setIcon(topBtn, TO_TOP_SHAPES);
 		topBtn.addEventListener("click", (event) => {
 			event.stopPropagation();
 			jumpToRoot();
@@ -4247,7 +4398,7 @@
 		const caret = document.createElement("span");
 		caret.className = "dscf-msgnav-caret";
 		caret.setAttribute("aria-hidden", "true");
-		if (entry.replies.length) caret.innerHTML = CARET_ICON;
+		if (entry.replies.length) setIcon(caret, CARET_SHAPES);
 		const text = document.createElement("span");
 		text.className = "dscf-msgnav-text";
 		text.textContent = entry.text || "（无正文）";
