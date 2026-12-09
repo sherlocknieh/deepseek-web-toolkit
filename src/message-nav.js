@@ -64,7 +64,9 @@ const SITE_ADAPTERS = [
         },
         // 高亮只画在气泡上：整轮容器是满宽的，画上去会横穿正文
         bubble: el => el.querySelector('.bg-user-message') || el.querySelector('[data-message-author-role="user"]'),
-        scroller: 'main'
+        // ChatGPT 的滚动区可能是 main 内层面板；观察和跳转都要对准实际滚动祖先
+        // （详见 docs/features/message-nav.md）
+        scroller: block => scrollableAncestor(block) || block.closest('main')
     },
     {
         hosts: ['gemini.google.com'],

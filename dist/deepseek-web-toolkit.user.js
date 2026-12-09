@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.2219
+// @version      2026.12.09.2222
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -2401,7 +2401,7 @@
 				return /:user$/.test(el.getAttribute("data-chatgpt-search-unit-key") || "") ? "USER" : "ASSISTANT";
 			},
 			bubble: (el) => el.querySelector(".bg-user-message") || el.querySelector("[data-message-author-role=\"user\"]"),
-			scroller: "main"
+			scroller: (block) => scrollableAncestor(block) || block.closest("main")
 		},
 		{
 			hosts: ["gemini.google.com"],
