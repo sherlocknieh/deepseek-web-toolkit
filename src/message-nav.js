@@ -3344,9 +3344,10 @@ function resetDiscovery() {
     state.expanded.clear();
     state.signature = '';
     state.activeKey = null;
-    // 新会话重新从「未展示」开始；先不急着收起面板，等这次刷新读到新会话的消息再定，
-    // 免得地址栏一变就先隐一下再出现
+    // 切会话立即收起导航，等这次刷新读到新会话的消息再出现；
+    // 详情见 syncVisibility（DeepSeek 还要等分支数据或等待超时）
     state.shown = false;
+    syncVisibility();
 }
 
 function attachScroller(scroller) {
