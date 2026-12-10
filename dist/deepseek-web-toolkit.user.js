@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.10.2214
+// @version      2026.12.10.2217
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -4858,8 +4858,10 @@
 		const entries = mergePass(readPass());
 		ensureBranchData();
 		if (entries.length < MIN_ENTRIES) {
-			if (!state.items.length) clearMessageNav();
-			else if (state.rows.length) renderItems();
+			if (!state.items.length) {
+				clearMessageNav();
+				scheduleWatch();
+			} else if (state.rows.length) renderItems();
 			return;
 		}
 		const mounted = state.items.map((item) => item.el).filter((el) => el && el.isConnected);

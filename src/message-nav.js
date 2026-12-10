@@ -3414,6 +3414,9 @@ export function refreshMessageNav() {
         // 等下一次刷新补回来；只有清单真为空（首次加载、空会话）才收起来
         if (!state.items.length) {
             clearMessageNav();
+            // 清空时旧滚动容器的观察器已断开：切会话中途常常还读不到消息，
+            // 这里补一个低频轮询，等新会话的消息块挂载后再把它叫回来
+            scheduleWatch();
         } else if (state.rows.length) {
             // 提问被删、只剩未归组的回答：撤掉已删除提问的行，别留下可点的旧条目
             renderItems();
