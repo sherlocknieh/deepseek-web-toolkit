@@ -267,6 +267,9 @@ function branchIdOfKey(key) {
 
 const state = {
     scroller: null,
+    // 最近一次量到的对话区左沿：切会话瞬间容器可能已卸载或还没尺寸，
+    // 沿用这个值，避免左吸附导航闪到页面最左
+    leftBound: null,
     topInset: 0,
     entries: [],
     // 会话内已发现的消息（提问与各条回答），按文档顺序累积；虚拟列表卸载掉的也留着，
@@ -2959,11 +2962,16 @@ function saveNavPosition() {
 }
 
 // 左侧吸附的下边界：对话区（滚动容器）左沿，侧栏展开时导航不能压进侧栏。
+// 切会话瞬间容器可能已卸载或还没布局，矩形宽为 0 时沿用上次有效左沿，
+// 否则会先摆到 left:16px（压在侧栏上）再被 ResizeObserver 摆回来。
 // 文档：docs/features/message-nav.md「工具条整条可拖」
 function navLeftBound() {
-    const rect = state.scroller?.getBoundingClientRect();
-    if (!rect || !Number.isFinite(rect.left)) return 0;
-    return Math.max(0, Math.min(rect.left, window.innerWidth));
+    const scroller = state.scroller;
+    const rect = scroller?.isConnected ? scroller.getBoundingClientRect() : null;
+    if (rect && rect.width > 0 && Number.isFinite(rect.left)) {
+        state.leftBound = Math.max(0, Math.min(rect.left, window.innerWidth));
+    }
+    return state.leftBound ?? 0;
 }
 
 // 卡片横向可移动范围：左边不越过对话区，右边不出视口
@@ -3520,6 +3528,7 @@ export function teardownMessageNav() {
     state.activeKey = null;
     state.signature = '';
     state.topInset = 0;
+    state.leftBound = null;
     identity = createIdentity();
     virtualIds = new Map();
     state.dismissed = false;

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         DeepSeek 修复+优化
 // @namespace    http://tampermonkey.net/
-// @version      2026.12.09.2250
+// @version      2026.12.10.2159
 // @description  优化 DeepSeek 网页端使用体验: KaTeX 公式复制修正 + 会话文件夹 + 消息导航 + 默认折叠思考。
 // @author       sherlocknieh
 // @license      MIT
@@ -2528,6 +2528,7 @@
 	}
 	var state = {
 		scroller: null,
+		leftBound: null,
 		topInset: 0,
 		entries: [],
 		items: [],
@@ -4530,9 +4531,10 @@
 		}));
 	}
 	function navLeftBound() {
-		const rect = state.scroller?.getBoundingClientRect();
-		if (!rect || !Number.isFinite(rect.left)) return 0;
-		return Math.max(0, Math.min(rect.left, window.innerWidth));
+		const scroller = state.scroller;
+		const rect = scroller?.isConnected ? scroller.getBoundingClientRect() : null;
+		if (rect && rect.width > 0 && Number.isFinite(rect.left)) state.leftBound = Math.max(0, Math.min(rect.left, window.innerWidth));
+		return state.leftBound ?? 0;
 	}
 	function navMaxLeft() {
 		const width = state.card?.offsetWidth || 0;
@@ -4945,6 +4947,7 @@
 		state.activeKey = null;
 		state.signature = "";
 		state.topInset = 0;
+		state.leftBound = null;
 		identity = createIdentity();
 		virtualIds = new Map();
 		state.dismissed = false;
